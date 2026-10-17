@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 
 import Link from "next/link";
-import { startTransition, useCallback, useMemo, useState } from "react";
+import { startTransition, useState } from "react";
 import { ArrowUpRight, FileText, SendHorizontal, Trash2 } from "lucide-react";
 import { deleteQuote, updateQuoteStatus } from "@/app/dashboard/quotes/actions";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
@@ -14,7 +14,8 @@ import { InlineToast } from "@/components/feedback/inline-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useListState } from "@/hooks/use-list-state";
+import { useServerList } from "@/hooks/use-server-list";
+import { listRange, type ListMeta } from "@/lib/list-state";
 import { useOptimisticDelete } from "@/hooks/use-optimistic-delete";
 import type { Quote } from "@/lib/types";
 import { currency, formatDate } from "@/lib/utils";
@@ -27,91 +28,19 @@ type QuoteRow = Pick<Quote, "id" | "status" | "total" | "created_at"> & {
   } | null;
 };
 
-export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
+export function QuotesTable({ quotes, pagination }: { quotes: QuoteRow[]; pagination?: ListMeta }) {
   const router = useRouter();
-  const PAGE_SIZE = 6;
-  const [rows, setRows] = useState(quotes);
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "draft" | "sent" | "accepted"
-  >("all");
   const [statusPendingId, setStatusPendingId] = useState<string | null>(null);
-  const filteredRows = useMemo(
-    () => rows.filter((quote) => statusFilter === "all" || quote.status === statusFilter),
-    [rows, statusFilter]
-  );
-
-  const matchesSearch = useCallback(
-    (quote: QuoteRow, term: string) =>
-      term.length === 0 ||
-      [
-        quote.customer?.name ?? "",
-        quote.customer?.email ?? "",
-        quote.customer?.phone ?? "",
-        quote.id,
-        String(quote.total)
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
-    []
-  );
-
-  const compare = useCallback(
-    (
-      a: QuoteRow,
-      b: QuoteRow,
-      sortKey: "created_at" | "total" | "customer",
-      direction: "asc" | "desc"
-    ) => {
-      const factor = direction === "asc" ? 1 : -1;
-
-      if (sortKey === "created_at") {
-        return (
-          (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) *
-          factor
-        );
-      }
-
-      if (sortKey === "total") {
-        return (Number(a.total) - Number(b.total)) * factor;
-      }
-
-      return (
-        (a.customer?.name ?? "Unknown customer").localeCompare(
-          b.customer?.name ?? "Unknown customer"
-        ) * factor
-      );
-    },
-    []
-  );
-
-  const {
-    search,
-    setSearch,
-    page,
-    setPage,
-    sortKey,
-    sortDirection,
-    toggleSort,
-    processedItems,
-    paginatedItems,
-    totalPages,
-    resetSearch
-  } = useListState<QuoteRow, "created_at" | "total" | "customer">({
-    items: filteredRows,
-    pageSize: PAGE_SIZE,
-    initialSortKey: "created_at",
-    initialSortDirection: "desc",
-    matchesSearch,
-    compare,
-    resetKey: statusFilter
-  });
+  const { rows, setRows, search, setSearch, page, setPage, sortKey, sortDirection, toggleSort,
+    total, totalPages, pageSize, unfilteredTotal, resetSearch, pending, statusFilter, setStatusFilter } = useServerList("quotes", quotes, pagination);
+  const paginatedItems = rows.filter((row) => statusFilter === "all" || row.status === statusFilter);
   const { target, setTarget, pendingId, toast, setToast, confirmDelete } =
     useOptimisticDelete({
       items: rows,
       setItems: setRows,
       deleteAction: deleteQuote,
-      formField: "quoteId"
+      formField: "quoteId",
+      refreshOnSuccess: true
     });
 
   async function handleStatusToggle(quote: QuoteRow) {
@@ -142,6 +71,7 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
         kind: "success",
         message: result?.message ?? `Quote marked as ${nextStatus}`
       });
+      router.refresh();
     }
 
     
@@ -156,7 +86,7 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
 
   return (
     <>
-      <Card className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
+      <Card aria-busy={pending} className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
         <div className="border-b border-slate-200 px-6 py-5">
           <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
             Quote pipeline
@@ -178,14 +108,13 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
           onFilterChange={(value) =>
             setStatusFilter(value as "all" | "draft" | "sent" | "accepted")
           }
-          resultLabel={`${processedItems.length} of ${rows.length} quotes`}
+          resultLabel={pending ? "Loading..." : `${total} of ${unfilteredTotal} quotes`}
           onReset={() => {
             resetSearch();
-            setStatusFilter("all");
           }}
         />
 
-        <div className="hidden md:block">
+        <div aria-busy={pending} className="hidden md:block">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
               <tr>
@@ -274,7 +203,7 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
               {paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
-                    {rows.length === 0
+                    {unfilteredTotal === 0
                       ? "No quotes left. Create a new quote to restart the pipeline."
                       : "No quotes match your current filters."}
                   </td>
@@ -287,7 +216,7 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
         <div className="divide-y divide-slate-100 md:hidden">
           {paginatedItems.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500">
-              {rows.length === 0
+              {unfilteredTotal === 0
                 ? "No quotes left. Create a new quote to restart the pipeline."
                 : "No quotes match your current filters."}
             </div>
@@ -365,7 +294,8 @@ export function QuotesTable({ quotes }: { quotes: QuoteRow[] }) {
           currentPage={page}
           totalPages={totalPages}
           itemLabel="quotes"
-          rangeLabel={`${Math.min((page - 1) * PAGE_SIZE + 1, processedItems.length)}-${Math.min(page * PAGE_SIZE, processedItems.length)} of ${processedItems.length}`}
+          rangeLabel={listRange({ page, pageSize, total })}
+          pending={pending}
           onPrevious={() => setPage((current) => Math.max(1, current - 1))}
           onNext={() => setPage((current) => Math.min(totalPages, current + 1))}
         />

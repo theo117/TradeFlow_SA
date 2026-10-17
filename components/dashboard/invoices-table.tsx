@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -23,7 +23,8 @@ import { InlineToast, type InlineToastState } from "@/components/feedback/inline
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useListState } from "@/hooks/use-list-state";
+import { useServerList } from "@/hooks/use-server-list";
+import { listRange, type ListMeta } from "@/lib/list-state";
 import type { Invoice } from "@/lib/types";
 import { currency, formatDate } from "@/lib/utils";
 
@@ -66,96 +67,14 @@ function getDueLabel(invoice: InvoiceRow) {
   return "Upcoming";
 }
 
-export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
+export function InvoicesTable({ invoices, pagination }: { invoices: InvoiceRow[]; pagination?: ListMeta }) {
   const router = useRouter();
-  const PAGE_SIZE = 6;
-  const [rows, setRows] = useState(invoices);
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "draft" | "sent" | "paid" | "overdue" | "void"
-  >("all");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceRow | null>(null);
   const [toast, setToast] = useState<InlineToastState>(null);
-
-  const filteredRows = useMemo(
-    () =>
-      rows.filter(
-        (invoice) => statusFilter === "all" || invoice.status === statusFilter
-      ),
-    [rows, statusFilter]
-  );
-
-  const matchesSearch = useCallback(
-    (invoice: InvoiceRow, term: string) =>
-      term.length === 0 ||
-      [
-        invoice.invoice_number,
-        invoice.customer?.name ?? "",
-        invoice.customer?.email ?? "",
-        invoice.customer?.phone ?? "",
-        String(invoice.total)
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
-    []
-  );
-
-  const compare = useCallback(
-    (
-      a: InvoiceRow,
-      b: InvoiceRow,
-      sortKey: "due_date" | "total" | "customer" | "invoice_number",
-      direction: "asc" | "desc"
-    ) => {
-      const factor = direction === "asc" ? 1 : -1;
-
-      if (sortKey === "due_date") {
-        return (new Date(a.due_date).getTime() - new Date(b.due_date).getTime()) * factor;
-      }
-
-      if (sortKey === "total") {
-        return (Number(a.total) - Number(b.total)) * factor;
-      }
-
-      if (sortKey === "invoice_number") {
-        return a.invoice_number.localeCompare(b.invoice_number) * factor;
-      }
-
-      return (
-        (a.customer?.name ?? "Unknown customer").localeCompare(
-          b.customer?.name ?? "Unknown customer"
-        ) * factor
-      );
-    },
-    []
-  );
-
-  const {
-    search,
-    setSearch,
-    page,
-    setPage,
-    sortKey,
-    sortDirection,
-    toggleSort,
-    processedItems,
-    paginatedItems,
-    totalPages,
-    resetSearch
-  } = useListState<
-    InvoiceRow,
-    "due_date" | "total" | "customer" | "invoice_number"
-  >({
-    items: filteredRows,
-    pageSize: PAGE_SIZE,
-    initialSortKey: "due_date",
-    initialSortDirection: "asc",
-    matchesSearch,
-    compare,
-    resetKey: statusFilter
-  });
-
+  const { rows, setRows, search, setSearch, page, setPage, sortKey, sortDirection, toggleSort,
+    total, totalPages, pageSize, unfilteredTotal, resetSearch, pending, statusFilter, setStatusFilter } = useServerList("invoices", invoices, pagination);
+  const paginatedItems = rows.filter((row) => statusFilter === "all" || row.status === statusFilter);
   async function handleMarkPaid(invoiceId: string) {
     const snapshot = rows;
     setPendingId(invoiceId);
@@ -220,7 +139,7 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
 
   return (
     <>
-      <Card className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
+      <Card aria-busy={pending} className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
         <div className="border-b border-slate-200 px-6 py-5">
           <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
             Revenue operations
@@ -244,14 +163,13 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
           onFilterChange={(value) =>
             setStatusFilter(value as "all" | "draft" | "sent" | "paid" | "overdue" | "void")
           }
-          resultLabel={`${processedItems.length} of ${rows.length} invoices`}
+          resultLabel={pending ? "Loading..." : `${total} of ${unfilteredTotal} invoices`}
           onReset={() => {
             resetSearch();
-            setStatusFilter("all");
           }}
         />
 
-        <div className="hidden md:block">
+        <div aria-busy={pending} className="hidden md:block">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
               <tr>
@@ -366,7 +284,7 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
               {paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
-                    {rows.length === 0
+                    {unfilteredTotal === 0
                       ? "No invoices yet. Convert your first quote to begin billing."
                       : "No invoices match your current filters."}
                   </td>
@@ -379,7 +297,7 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
         <div className="divide-y divide-slate-100 md:hidden">
           {paginatedItems.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500">
-              {rows.length === 0
+              {unfilteredTotal === 0
                 ? "No invoices yet. Convert your first quote to begin billing."
                 : "No invoices match your current filters."}
             </div>
@@ -458,7 +376,8 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceRow[] }) {
           currentPage={page}
           totalPages={totalPages}
           itemLabel="invoices"
-          rangeLabel={`${Math.min((page - 1) * PAGE_SIZE + 1, processedItems.length)}-${Math.min(page * PAGE_SIZE, processedItems.length)} of ${processedItems.length}`}
+          rangeLabel={listRange({ page, pageSize, total })}
+          pending={pending}
           onPrevious={() => setPage((current) => Math.max(1, current - 1))}
           onNext={() => setPage((current) => Math.min(totalPages, current + 1))}
         />

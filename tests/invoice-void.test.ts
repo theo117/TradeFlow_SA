@@ -188,7 +188,7 @@ describe.skipIf(!adminUrl)("invoice void policy (disposable PostgreSQL 17)", () 
     const customer = await getCustomerDetail(id(5));
     expect(customer?.invoiceSummary).toMatchObject({ count: 4, total: "493.80", paid: "123.45", outstanding: "246.90", overdue: "123.45" });
     expect(await getDashboardMetrics()).toMatchObject({ unpaidInvoiceCount: 2, outstandingInvoiceValue: 246.9 });
-    const html = renderToStaticMarkup(await InvoicesPage());
+    const html = renderToStaticMarkup(await InvoicesPage({}));
     expect(html).toContain("Outstanding value");
     for (const channel of ["email", "whatsapp"] as const) expect((await recordInvoiceReminder(id(11), channel)).error).toBe(true);
     expect(sendInvoiceWhatsappMessage).not.toHaveBeenCalled();

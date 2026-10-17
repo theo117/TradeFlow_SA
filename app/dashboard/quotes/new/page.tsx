@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { createQuote } from "@/app/dashboard/quotes/actions";
 import { WorkflowHeader } from "@/components/dashboard/workflow-header";
 import { QuoteBuilderForm } from "@/components/quotes/quote-builder-form";
-import { getCustomers, getServices } from "@/lib/queries";
+import { getServices } from "@/lib/queries";
+import { getCustomerOptions } from "@/lib/list-queries";
 
 export default async function NewQuotePage({
   searchParams
@@ -10,7 +11,7 @@ export default async function NewQuotePage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const params = await searchParams;
-  const [customers, services] = await Promise.all([getCustomers(), getServices()]);
+  const [customers, services] = await Promise.all([getCustomerOptions(), getServices()]);
 
   if (customers.length === 0) {
     redirect("/dashboard/customers/new");

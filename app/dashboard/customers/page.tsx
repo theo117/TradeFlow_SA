@@ -3,10 +3,11 @@ import { CustomersTable } from "@/components/dashboard/customers-table";
 import { ResourceHeader } from "@/components/dashboard/resource-header";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { buttonVariants } from "@/components/ui/button";
-import { getCustomers } from "@/lib/queries";
+import { getCustomerList } from "@/lib/list-queries";
+import type { ListInput } from "@/lib/list-state";
 
-export default async function CustomersPage() {
-  const customers = await getCustomers();
+export default async function CustomersPage({ searchParams }: { searchParams?: Promise<ListInput> }) {
+  const { items: customers, summary, ...pagination } = await getCustomerList(await searchParams);
 
   return (
     <div className="space-y-6">
@@ -16,16 +17,14 @@ export default async function CustomersPage() {
         ctaHref="/dashboard/customers/new"
         ctaLabel="Add customer"
         stats={[
-          { label: "Total customers", value: customers.length },
+          { label: "Total customers", value: summary.total },
           {
             label: "With email",
-            value: customers.filter((customer) => customer.email).length
+            value: summary.withEmail
           },
           {
             label: "WhatsApp ready",
-            value: customers.filter(
-              (customer) => customer.whatsapp_phone && customer.whatsapp_opt_in
-            ).length
+            value: summary.whatsappReady
           }
         ]}
       />
@@ -39,7 +38,7 @@ export default async function CustomersPage() {
         </Link>
       </div>
 
-      {customers.length === 0 ? (
+      {summary.total === 0 ? (
         <EmptyState
           title="No customers yet"
           description="Add your first customer to start creating quotes with linked contact details."
@@ -47,7 +46,7 @@ export default async function CustomersPage() {
           ctaLabel="Add customer"
         />
       ) : (
-        <CustomersTable customers={customers} />
+        <CustomersTable customers={customers} pagination={pagination} />
       )}
     </div>
   );

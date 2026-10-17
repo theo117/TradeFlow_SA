@@ -62,7 +62,7 @@ export function ListToolbar({
       </div>
 
       <div className="flex items-center gap-3">
-        <p className="text-sm text-slate-500">{resultLabel}</p>
+        <p role="status" aria-live="polite" className="text-sm text-slate-500">{resultLabel}</p>
         {hasActiveFilters ? (
           <Button type="button" variant="ghost" onClick={onReset}>
             <X className="mr-2 h-4 w-4" />

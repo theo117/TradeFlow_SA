@@ -12,14 +12,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { RecurringInvoiceTemplate } from "@/lib/types";
+import { ListPagination } from "@/components/dashboard/list-pagination";
+import { useServerList } from "@/hooks/use-server-list";
+import { listRange, type ListMeta } from "@/lib/list-state";
 import { currency, formatDate } from "@/lib/utils";
 
 export function RecurringInvoicesTable({
-  templates
+  templates,
+  pagination
 }: {
   templates: RecurringInvoiceTemplate[];
+  pagination?: ListMeta;
 }) {
   const router = useRouter();
+  const { page, pageSize, total, totalPages, setPage, pending } = useServerList("recurring", templates, pagination);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [toast, setToast] = useState<InlineToastState>(null);
 
@@ -65,7 +71,7 @@ export function RecurringInvoicesTable({
 
   return (
     <>
-      <Card className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
+      <Card aria-busy={pending} className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
         <div className="hidden md:block">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
@@ -210,6 +216,9 @@ export function RecurringInvoicesTable({
             </div>
           ))}
         </div>
+        <ListPagination currentPage={page} totalPages={totalPages} itemLabel="templates"
+          rangeLabel={listRange({ page, pageSize, total })}
+          pending={pending} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />
       </Card>
       <Link href="/dashboard/invoices" className={buttonVariants({ variant: "secondary" })}>
         View invoices

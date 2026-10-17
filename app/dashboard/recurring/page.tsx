@@ -9,29 +9,18 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { getCustomers, getRecurringInvoiceTemplates } from "@/lib/queries";
+import { getCustomerOptions, getRecurringList } from "@/lib/list-queries";
+import type { ListInput } from "@/lib/list-state";
 import { currency, toDateInputValue } from "@/lib/utils";
 
 export default async function RecurringInvoicesPage({
   searchParams
 }: {
-  searchParams: Promise<{ success?: string; error?: string }>;
+  searchParams: Promise<ListInput & { success?: string; error?: string }>;
 }) {
   const params = await searchParams;
-  const [customers, templates] = await Promise.all([
-    getCustomers(),
-    getRecurringInvoiceTemplates()
-  ]);
-  const activeTemplates = templates.filter((template) => template.status === "active");
-  const monthlyValue = activeTemplates.reduce((sum, template) => {
-    const divisor =
-      template.frequency === "monthly"
-        ? 1
-        : template.frequency === "quarterly"
-          ? 3
-          : 12;
-    return sum + Number(template.total) / divisor;
-  }, 0);
+  const [customers, result] = await Promise.all([getCustomerOptions(), getRecurringList(params)]);
+  const { items: templates, summary, ...pagination } = result;
 
   return (
     <div className="space-y-6">
@@ -41,9 +30,9 @@ export default async function RecurringInvoicesPage({
         ctaHref="/dashboard/customers/new"
         ctaLabel="Add customer"
         stats={[
-          { label: "Templates", value: templates.length },
-          { label: "Active", value: activeTemplates.length },
-          { label: "Monthly run-rate", value: currency(monthlyValue) }
+          { label: "Templates", value: summary.total },
+          { label: "Active", value: summary.active },
+          { label: "Monthly run-rate", value: currency(summary.value) }
         ]}
       />
 
@@ -150,7 +139,7 @@ export default async function RecurringInvoicesPage({
           </form>
         </Card>
 
-        <RecurringInvoicesTable templates={templates} />
+        <RecurringInvoicesTable templates={templates} pagination={pagination} />
       </div>
     </div>
   );

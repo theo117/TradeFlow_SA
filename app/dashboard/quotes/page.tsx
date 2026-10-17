@@ -1,11 +1,12 @@
 import { QuotesTable } from "@/components/dashboard/quotes-table";
 import { ResourceHeader } from "@/components/dashboard/resource-header";
 import { EmptyState } from "@/components/dashboard/empty-state";
-import { getQuotes } from "@/lib/queries";
+import { getQuoteList } from "@/lib/list-queries";
+import type { ListInput } from "@/lib/list-state";
 import { currency } from "@/lib/utils";
 
-export default async function QuotesPage() {
-  const quotes = await getQuotes();
+export default async function QuotesPage({ searchParams }: { searchParams?: Promise<ListInput> }) {
+  const { items: quotes, summary, ...pagination } = await getQuoteList(await searchParams);
 
   return (
     <div className="space-y-6">
@@ -15,25 +16,25 @@ export default async function QuotesPage() {
         ctaHref="/dashboard/quotes/new"
         ctaLabel="Create quote"
         stats={[
-          { label: "Total quotes", value: quotes.length },
+          { label: "Total quotes", value: summary.total },
           {
             label: "Sent quotes",
-            value: quotes.filter((quote) => quote.status === "sent").length
+            value: summary.sent
           },
           {
             label: "Accepted quotes",
-            value: quotes.filter((quote) => quote.status === "accepted").length
+            value: summary.accepted
           },
           {
             label: "Total value",
             value: currency(
-              quotes.reduce((sum, quote) => sum + Number(quote.total), 0)
+              summary.value
             )
           }
         ]}
       />
 
-      {quotes.length === 0 ? (
+      {summary.total === 0 ? (
         <EmptyState
           title="No quotes yet"
           description="Create your first quote using saved customer and service data."
@@ -41,7 +42,7 @@ export default async function QuotesPage() {
           ctaLabel="Create quote"
         />
       ) : (
-        <QuotesTable quotes={quotes} />
+        <QuotesTable quotes={quotes} pagination={pagination} />
       )}
     </div>
   );

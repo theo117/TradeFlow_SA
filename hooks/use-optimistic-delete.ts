@@ -15,12 +15,14 @@ export function useOptimisticDelete<TItem extends { id: string }>({
   items,
   setItems,
   deleteAction,
-  formField
+  formField,
+  refreshOnSuccess = false
 }: {
   items: TItem[];
   setItems: Dispatch<SetStateAction<TItem[]>>;
   deleteAction: (formData: FormData) => Promise<DeleteResult | undefined>;
   formField: string;
+  refreshOnSuccess?: boolean;
 }) {
   const router = useRouter();
   const [target, setTarget] = useState<TItem | null>(null);
@@ -48,6 +50,7 @@ export function useOptimisticDelete<TItem extends { id: string }>({
       setToast({ kind: "error", message: result.message });
     } else {
       setToast({ kind: "success", message: result?.message ?? "Item deleted" });
+      if (refreshOnSuccess) router.refresh();
     }
 
     

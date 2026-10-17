@@ -9,7 +9,8 @@ export function ListPagination({
   itemLabel,
   rangeLabel,
   onPrevious,
-  onNext
+  onNext,
+  pending = false
 }: {
   currentPage: number;
   totalPages: number;
@@ -17,6 +18,7 @@ export function ListPagination({
   rangeLabel: string;
   onPrevious: () => void;
   onNext: () => void;
+  pending?: boolean;
 }) {
   if (totalPages <= 1) {
     return null;
@@ -31,14 +33,15 @@ export function ListPagination({
         <span className="text-sm text-slate-500">
           Page {currentPage} of {totalPages}
         </span>
-        <Button type="button" variant="secondary" onClick={onPrevious} disabled={currentPage === 1}>
+        <Button type="button" variant="secondary" onClick={onPrevious} aria-label="Previous page" disabled={pending || currentPage === 1}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <Button
           type="button"
           variant="secondary"
           onClick={onNext}
-          disabled={currentPage === totalPages}
+          aria-label="Next page"
+          disabled={pending || currentPage === totalPages}
         >
           <ChevronRight className="h-4 w-4" />
         </Button>

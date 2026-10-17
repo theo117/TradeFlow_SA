@@ -12,7 +12,7 @@ import { currency } from "@/lib/utils";
 import type { Customer, Service } from "@/lib/types";
 
 type QuoteBuilderFormProps = {
-  customers: Customer[];
+  customers: Pick<Customer, "id" | "name">[];
   services: Service[];
   action: (formData: FormData) => void;
 };

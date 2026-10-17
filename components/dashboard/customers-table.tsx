@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
 import { Mail, Phone, Trash2, Users } from "lucide-react";
 import { deleteCustomer } from "@/app/dashboard/customers/actions";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
@@ -11,83 +10,28 @@ import { SortHeader } from "@/components/dashboard/sort-header";
 import { InlineToast } from "@/components/feedback/inline-toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useListState } from "@/hooks/use-list-state";
+import { useServerList } from "@/hooks/use-server-list";
+import { listRange, type ListMeta } from "@/lib/list-state";
 import { useOptimisticDelete } from "@/hooks/use-optimistic-delete";
 import type { Customer } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
-export function CustomersTable({ customers }: { customers: Customer[] }) {
-  const PAGE_SIZE = 6;
-  const [rows, setRows] = useState(customers);
-  const matchesSearch = useCallback(
-    (customer: Customer, term: string) =>
-      term.length === 0 ||
-      [
-        customer.name,
-        customer.email ?? "",
-        customer.phone ?? "",
-        customer.whatsapp_phone ?? "",
-        customer.address ?? ""
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
-    []
-  );
-
-  const compare = useCallback(
-    (
-      a: Customer,
-      b: Customer,
-      sortKey: "name" | "email" | "created_at",
-      direction: "asc" | "desc"
-    ) => {
-      const factor = direction === "asc" ? 1 : -1;
-      if (sortKey === "created_at") {
-        return (
-          (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) *
-          factor
-        );
-      }
-
-      const left = (a[sortKey] ?? "").toString().toLowerCase();
-      const right = (b[sortKey] ?? "").toString().toLowerCase();
-      return left.localeCompare(right) * factor;
-    },
-    []
-  );
-
-  const {
-    search,
-    setSearch,
-    page,
-    setPage,
-    sortKey,
-    sortDirection,
-    toggleSort,
-    processedItems,
-    paginatedItems,
-    totalPages,
-    resetSearch
-  } = useListState<Customer, "name" | "email" | "created_at">({
-    items: rows,
-    pageSize: PAGE_SIZE,
-    initialSortKey: "created_at",
-    initialSortDirection: "desc",
-    matchesSearch,
-    compare
-  });
+export function CustomersTable({ customers, pagination }: { customers: Customer[]; pagination?: ListMeta }) {
+  const { rows, setRows, search, setSearch, page, setPage, sortKey, sortDirection, toggleSort,
+    total, totalPages, pageSize, unfilteredTotal, resetSearch, pending } = useServerList("customers", customers, pagination);
+  const paginatedItems = rows;
   const { target, setTarget, pendingId, toast, setToast, confirmDelete } =
     useOptimisticDelete({
       items: rows,
       setItems: setRows,
       deleteAction: deleteCustomer,
-      formField: "customerId"
+      formField: "customerId",
+      refreshOnSuccess: true
     });
 
   return (
     <>
-      <Card className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
+      <Card aria-busy={pending} className="overflow-hidden border-slate-200/80 bg-white/95 p-0">
         <div className="border-b border-slate-200 px-6 py-5">
           <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
             Customer directory
@@ -99,11 +43,11 @@ export function CustomersTable({ customers }: { customers: Customer[] }) {
           searchValue={search}
           searchPlaceholder="Search by name, email, phone, WhatsApp, or address"
           onSearchChange={setSearch}
-          resultLabel={`${processedItems.length} of ${rows.length} customers`}
+          resultLabel={pending ? "Loading..." : `${total} of ${unfilteredTotal} customers`}
           onReset={resetSearch}
         />
 
-        <div className="hidden md:block">
+        <div aria-busy={pending} className="hidden md:block">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
               <tr>
@@ -181,7 +125,7 @@ export function CustomersTable({ customers }: { customers: Customer[] }) {
               {paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
-                    {rows.length === 0
+                    {unfilteredTotal === 0
                       ? "No customers left. Add a new customer to keep quoting."
                       : "No customers match your current search."}
                   </td>
@@ -194,7 +138,7 @@ export function CustomersTable({ customers }: { customers: Customer[] }) {
         <div className="divide-y divide-slate-100 md:hidden">
           {paginatedItems.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500">
-              {rows.length === 0
+              {unfilteredTotal === 0
                 ? "No customers left. Add a new customer to keep quoting."
                 : "No customers match your current search."}
             </div>
@@ -253,7 +197,8 @@ export function CustomersTable({ customers }: { customers: Customer[] }) {
           currentPage={page}
           totalPages={totalPages}
           itemLabel="customers"
-          rangeLabel={`${Math.min((page - 1) * PAGE_SIZE + 1, processedItems.length)}-${Math.min(page * PAGE_SIZE, processedItems.length)} of ${processedItems.length}`}
+          rangeLabel={listRange({ page, pageSize, total })}
+          pending={pending}
           onPrevious={() => setPage((current) => Math.max(1, current - 1))}
           onNext={() => setPage((current) => Math.min(totalPages, current + 1))}
         />
