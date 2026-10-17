@@ -214,8 +214,7 @@ export const getDashboardMetrics = cache(async () => {
         totalQuoteValue
       }
     ],
-    [{ unpaidInvoiceCount, outstandingInvoiceValue }],
-    [{ overdueInvoiceCount }],
+    [{ unpaidInvoiceCount, outstandingInvoiceValue, overdueInvoiceCount }],
     paidInvoices,
     priorityInvoiceRows,
     recentQuoteRows
@@ -241,6 +240,7 @@ export const getDashboardMetrics = cache(async () => {
     db
       .select({
         unpaidInvoiceCount: count(),
+        overdueInvoiceCount: sql<number>`count(*) filter (where ${invoices.status} = 'overdue')`.mapWith(Number),
         outstandingInvoiceValue: sql<number>`coalesce(sum(${invoices.total}), 0)`
       })
       .from(invoices)
@@ -249,12 +249,6 @@ export const getDashboardMetrics = cache(async () => {
           eq(invoices.businessId, business.id),
           inArray(invoices.status, ["draft", "sent", "overdue"])
         )
-      ),
-    db
-      .select({ overdueInvoiceCount: count() })
-      .from(invoices)
-      .where(
-        and(eq(invoices.businessId, business.id), eq(invoices.status, "overdue"))
       ),
     db
       .select({ total: invoices.total })
@@ -538,10 +532,7 @@ export const getQuotes = cache(async () => {
         id: customers.id,
         name: customers.name,
         email: customers.email,
-        phone: customers.phone,
-        whatsappPhone: customers.whatsappPhone,
-        whatsappOptIn: customers.whatsappOptIn,
-        address: customers.address
+        phone: customers.phone
       }
     })
     .from(quotes)
@@ -561,18 +552,19 @@ export const getQuotes = cache(async () => {
           id: row.customer.id,
           name: row.customer.name ?? "Unknown",
           email: row.customer.email,
-          phone: row.customer.phone,
-          whatsapp_phone: row.customer.whatsappPhone,
-          whatsapp_opt_in: row.customer.whatsappOptIn,
-          address: row.customer.address
+          phone: row.customer.phone
         }
       : null
   }));
 });
 
-async function getQuoteDetail(whereClause: ReturnType<typeof and> | ReturnType<typeof eq>) {
+async function getQuoteDetail(
+  whereClause: ReturnType<typeof and> | ReturnType<typeof eq>,
+  includePrivateNotes = false
+) {
   const [quoteRow] = await db
     .select({
+      ...(includePrivateNotes ? { internalNotes: quotes.internalNotes } : {}),
       id: quotes.id,
       documentSnapshot: quotes.documentSnapshot,
       businessId: quotes.businessId,
@@ -628,32 +620,34 @@ async function getQuoteDetail(whereClause: ReturnType<typeof and> | ReturnType<t
     return null;
   }
 
-  const itemRows = await db
-    .select({
-      id: quoteItems.id,
-      quoteId: quoteItems.quoteId,
-      serviceId: quoteItems.serviceId,
-      quantity: quoteItems.quantity,
-      price: quoteItems.price,
-      subtotal: quoteItems.subtotal,
-      service: {
-        id: services.id,
-        businessId: services.businessId,
-        name: services.name,
-        description: services.description,
-        price: services.price
-      }
+  const [itemRows, whatsappDeliveryStatus] = await Promise.all([
+    db
+      .select({
+        id: quoteItems.id,
+        quoteId: quoteItems.quoteId,
+        serviceId: quoteItems.serviceId,
+        quantity: quoteItems.quantity,
+        price: quoteItems.price,
+        subtotal: quoteItems.subtotal,
+        service: {
+          id: services.id,
+          businessId: services.businessId,
+          name: services.name,
+          description: services.description,
+          price: services.price
+        }
+      })
+      .from(quoteItems)
+      .leftJoin(services, eq(quoteItems.serviceId, services.id))
+      .where(eq(quoteItems.quoteId, quoteRow.id)),
+    getLatestWhatsappDeliveryStatus({
+      businessId: quoteRow.businessId,
+      quoteId: quoteRow.id
     })
-    .from(quoteItems)
-    .leftJoin(services, eq(quoteItems.serviceId, services.id))
-    .where(eq(quoteItems.quoteId, quoteRow.id));
-
-  const whatsappDeliveryStatus = await getLatestWhatsappDeliveryStatus({
-    businessId: quoteRow.businessId,
-    quoteId: quoteRow.id
-  });
+  ]);
 
   return {
+    ...(includePrivateNotes ? { internal_notes: quoteRow.internalNotes ?? null } : {}),
     id: quoteRow.id,
     business_id: quoteRow.businessId,
     customer_id: quoteRow.customerId,
@@ -685,11 +679,7 @@ async function getQuoteDetail(whereClause: ReturnType<typeof and> | ReturnType<t
 export const getQuoteById = cache(async (id: string) => {
   const business = await requirePaidBusiness();
   if (!validId(id)) return null;
-  const detail = await getQuoteDetail(and(eq(quotes.businessId, business.id), eq(quotes.id, id)));
-  if (!detail) return null;
-  const [privateFields] = await db.select({ internalNotes: quotes.internalNotes }).from(quotes)
-    .where(and(eq(quotes.businessId, business.id), eq(quotes.id, id)));
-  return { ...detail, internal_notes: privateFields.internalNotes };
+  return getQuoteDetail(and(eq(quotes.businessId, business.id), eq(quotes.id, id)), true);
 });
 
 export const getPublicQuoteById = cache(async (id: string) => {
@@ -736,10 +726,7 @@ export const getInvoices = cache(async () => {
         id: customers.id,
         name: customers.name,
         email: customers.email,
-        phone: customers.phone,
-        whatsappPhone: customers.whatsappPhone,
-        whatsappOptIn: customers.whatsappOptIn,
-        address: customers.address
+        phone: customers.phone
       }
     })
     .from(invoices)
@@ -762,10 +749,7 @@ export const getInvoices = cache(async () => {
           id: row.customer.id,
           name: row.customer.name ?? "Unknown",
           email: row.customer.email,
-          phone: row.customer.phone,
-          whatsapp_phone: row.customer.whatsappPhone,
-          whatsapp_opt_in: row.customer.whatsappOptIn,
-          address: row.customer.address
+          phone: row.customer.phone
         }
       : null
   }));
@@ -841,31 +825,32 @@ async function getInvoiceDetail(
     return null;
   }
 
-  const itemRows = await db
-    .select({
-      id: invoiceItems.id,
-      invoiceId: invoiceItems.invoiceId,
-      serviceId: invoiceItems.serviceId,
-      description: invoiceItems.description,
-      quantity: invoiceItems.quantity,
-      price: invoiceItems.price,
-      subtotal: invoiceItems.subtotal,
-      service: {
-        id: services.id,
-        businessId: services.businessId,
-        name: services.name,
-        description: services.description,
-        price: services.price
-      }
+  const [itemRows, whatsappDeliveryStatus] = await Promise.all([
+    db
+      .select({
+        id: invoiceItems.id,
+        invoiceId: invoiceItems.invoiceId,
+        serviceId: invoiceItems.serviceId,
+        description: invoiceItems.description,
+        quantity: invoiceItems.quantity,
+        price: invoiceItems.price,
+        subtotal: invoiceItems.subtotal,
+        service: {
+          id: services.id,
+          businessId: services.businessId,
+          name: services.name,
+          description: services.description,
+          price: services.price
+        }
+      })
+      .from(invoiceItems)
+      .leftJoin(services, eq(invoiceItems.serviceId, services.id))
+      .where(eq(invoiceItems.invoiceId, invoiceRow.id)),
+    getLatestWhatsappDeliveryStatus({
+      businessId: invoiceRow.businessId,
+      invoiceId: invoiceRow.id
     })
-    .from(invoiceItems)
-    .leftJoin(services, eq(invoiceItems.serviceId, services.id))
-    .where(eq(invoiceItems.invoiceId, invoiceRow.id));
-
-  const whatsappDeliveryStatus = await getLatestWhatsappDeliveryStatus({
-    businessId: invoiceRow.businessId,
-    invoiceId: invoiceRow.id
-  });
+  ]);
 
   return {
     id: invoiceRow.id,

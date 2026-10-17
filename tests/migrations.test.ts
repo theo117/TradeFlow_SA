@@ -9,6 +9,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { INITIAL_MIGRATION_HASH, INITIAL_MIGRATION_TIME } from "../scripts/migration-support";
 import snapshot from "../drizzle/meta/0000_snapshot.json";
+import currentSnapshot from "../drizzle/meta/0005_snapshot.json";
 
 const execute = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -111,9 +112,9 @@ describe.skipIf(!adminUrl)("production migrations (disposable PostgreSQL 17)", (
     const url = await database();
     expect(await migrate(url)).toMatchObject({ code: 0 });
     const tables = (await query(url, "SELECT 'public.' || tablename AS name FROM pg_tables WHERE schemaname='public' ORDER BY tablename")).rows.map((r) => r.name);
-    expect(tables).toEqual(Object.keys(snapshot.tables).sort());
+    expect(tables).toEqual(Object.keys(currentSnapshot.tables).sort());
     const enums = (await query(url, "SELECT 'public.' || t.typname AS name FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typtype='e' ORDER BY t.typname")).rows.map((r) => r.name);
-    expect(enums).toEqual(Object.keys(snapshot.enums).sort());
+    expect(enums).toEqual(Object.keys(currentSnapshot.enums).sort());
     expect((await query(url, "SELECT table_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='public' AND column_name='document_snapshot' ORDER BY table_name")).rows)
       .toEqual(["invoices", "quotes"].map((table_name) => ({ table_name, data_type: "jsonb", is_nullable: "YES", column_default: null })));
     expect((await query(url, "SELECT data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='session_version'")).rows)
@@ -192,7 +193,9 @@ describe.skipIf(!adminUrl)("production migrations (disposable PostgreSQL 17)", (
     const userTransaction = (await query(url, "SELECT xmin::text FROM users")).rows;
     const position = await sequence(url);
     const upgraded = await migrate(url);
-    expect(upgraded.code).toBe(0); expect(upgraded.output).toContain("1 applied");
+    expect(upgraded.code).toBe(0); expect(upgraded.output).toContain("2 applied");
+    expect((await query(url, "SELECT hash,created_at::text FROM drizzle.__drizzle_migrations ORDER BY created_at")).rows)
+      .toEqual(expectedHistory);
     expect((await query(url, "SELECT session_version FROM users")).rows).toEqual([{ session_version: 0 }]);
     expect(await rows(url)).toEqual(before);
     expect((await query(url, "SELECT xmin::text FROM users")).rows).toEqual(userTransaction);

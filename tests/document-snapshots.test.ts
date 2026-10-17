@@ -203,21 +203,29 @@ describe.skipIf(!adminUrl)("historical document snapshots (disposable PostgreSQL
   });
 
   it("freezes issued quote identity and both service wordings, then converts agreed values after catalogue edits", async () => {
+    const privateNote = "Internal pricing discussion: never publish";
+    await pool.query("UPDATE quotes SET internal_notes=$1 WHERE id=$2", [privateNote, id(30)]);
     expect((await updateQuoteStatus(id(30), "sent")).error).toBe(false);
     const before = await row("quotes", id(30)); await editLiveRecords();
     const quote = (await getQuoteById(id(30)))!;
-    expect(quote).toEqual(await getPublicQuoteById(id(30)));
+    const { internal_notes, ...sharedQuote } = quote;
+    expect(internal_notes).toBe(privateNote);
+    const publicQuote = await getPublicQuoteById(id(30));
+    expect(publicQuote).not.toHaveProperty("internal_notes");
+    expect(publicQuote).toEqual(sharedQuote);
     expect(quote.items[0].service).toMatchObject({ name: "Service A", description: "Description A" });
     const html = renderToStaticMarkup(React.createElement(QuoteDocument, { quote, business: quote.business, customer: quote.customer! }));
     expect(html).toContain("Service A"); expect(html).toContain("Description A"); expect(html).not.toContain("AFTER");
     const publicToken = await share("quote", id(30));
     const publicHtml = renderToStaticMarkup(await PublicQuotePage({ params: Promise.resolve({ id: id(30) }), searchParams: Promise.resolve({ token: publicToken }) }));
     expect(publicHtml).toContain("Service A"); expect(publicHtml).not.toContain("AFTER");
+    expect(publicHtml).not.toContain(privateNote);
     const acceptance = new FormData(); acceptance.set("quoteId", id(30)); acceptance.set("token", publicToken);
     await expect(acceptQuote(acceptance)).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
     expect(await row("quotes", id(30))).toEqual({ ...before, status: "accepted" });
     await pool.query("DELETE FROM public_share_tokens WHERE token_hash=$1", [createHash("sha256").update(publicToken).digest("hex")]);
     const pdf = await pdfText("quote", id(30)); expect(pdf).toContain("Service A"); expect(pdf).toContain("One customer"); expect(pdf).not.toContain("AFTER");
+    expect(pdf).not.toContain(privateNote);
     const invoiceId = (await convert())!; expect(invoiceId).toBeDefined();
     const invoice = (await getPublicInvoiceById(invoiceId))!;
     expect(invoice).toMatchObject({ status: "draft", total: 200, customer: { name: "One customer" }, business: { name: "One" } });
@@ -230,6 +238,7 @@ describe.skipIf(!adminUrl)("historical document snapshots (disposable PostgreSQL
   it("captures quote creation with initial sent status atomically", async () => {
     const status = "sent";
     const data = new FormData(); data.set("customerId", id(5)); data.set("status", status);
+    data.set("submissionKey", randomUUID());
     data.set("items", JSON.stringify([{ service_id: id(31), quantity: 2 }]));
     await expect(createQuote(data)).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
     const created = (await pool.query("SELECT id,document_snapshot,total::text FROM quotes WHERE id NOT IN ($1,$2)", [id(7),id(30)])).rows;
@@ -249,6 +258,7 @@ describe.skipIf(!adminUrl)("historical document snapshots (disposable PostgreSQL
   it("rolls back quote creation completely when initial issuance fails", async () => {
     await failOn("quotes", "NEW.status = 'sent'");
     const data = new FormData(); data.set("customerId", id(5)); data.set("status", "sent");
+    data.set("submissionKey", randomUUID());
     data.set("items", JSON.stringify([{ service_id: id(31), quantity: 2 }]));
     await expect(createQuote(data)).rejects.toMatchObject({ digest: expect.stringContaining("/dashboard/quotes/new?error=") });
     expect((await pool.query("SELECT count(*)::int AS count FROM quotes")).rows[0].count).toBe(2);

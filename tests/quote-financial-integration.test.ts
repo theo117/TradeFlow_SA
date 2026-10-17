@@ -81,6 +81,7 @@ describe.skipIf(!adminUrl)("quote financial integrity (disposable PostgreSQL 17)
 
   function form(items: unknown[], customerId = id(5)) {
     const data = new FormData();
+    data.set("submissionKey", randomUUID());
     data.set("customerId", customerId);
     data.set("status", "draft");
     data.set("items", JSON.stringify(items));
