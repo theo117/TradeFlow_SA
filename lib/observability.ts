@@ -24,7 +24,6 @@ const REDACTED_KEYS = new Set([
 export function getRequestLogContext(request: RequestLike) {
   return {
     requestId:
-      request.headers.get("x-vercel-id") ??
       request.headers.get("x-request-id") ??
       undefined,
     method: request instanceof Request ? request.method : undefined,

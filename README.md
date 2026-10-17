@@ -50,7 +50,7 @@ The system includes both a user-facing web app and a backend API, with authentic
 - SQL schema management
 - Drizzle ORM
 - Docker
-- Vercel deployment
+- VPS deployment with standalone Next.js and Caddy
 - Linux server environment
 
 ## Architecture
@@ -122,14 +122,22 @@ npm test
 
 ## Deployment
 
-The project is designed for deployment to modern hosting platforms:
+Production runs standalone Next.js in Docker on a VPS, backed by PostgreSQL and
+fronted by Caddy/reverse proxy. `.github/workflows/deploy.yml` deploys over SSH
+using `compose.prod.yml`. PostgreSQL, Caddy, and the external Docker networks are
+managed by the server infrastructure outside this repository.
 
-- Vercel for the frontend
-- PostgreSQL for database persistence
-- Docker for local infrastructure workflows
-- Render or similar hosting for API deployment when needed
+Use `NEXT_PUBLIC_APP_URL` for the public HTTPS domain and inspect application logs
+with `docker compose -f compose.prod.yml logs -f tradeflow`.
 
-The repository includes deployment guidance for the application environment, database configuration, and operational checks.
+Drizzle migrations (`npm run db:migrate`) are the production migration path.
+`db/fixtures/canonical-schema.sql` is a frozen fixture for tests/adoption validation,
+not the live schema authority. Historical SQL in `db/legacy/supabase-migrations/`
+is archived and is not automatically executed. Follow the
+[migration and baseline procedure](docs/production-readiness.md#migrations).
+
+Vercel hosting is retired, but Vercel Blob remains temporarily in use for logo
+storage. Its SDK, image configuration, and existing document logo URLs are retained.
 
 ## What I Learned
 

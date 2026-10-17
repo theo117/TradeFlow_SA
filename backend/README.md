@@ -38,7 +38,9 @@ WHATSAPP_WEBHOOK_VERIFY_TOKEN=
 WHATSAPP_APP_SECRET=
 ```
 
-This backend validates against the existing schema in `../supabase/schema.sql`.
+The backend validates the connected PostgreSQL schema through JPA. Production schema
+changes use the root Drizzle migration runner. `../db/fixtures/canonical-schema.sql`
+is a frozen fixture for tests/adoption validation, not the live schema authority.
 
 ## API slices
 

@@ -1,11 +1,11 @@
 # Production QA Pass
 
-Use this checklist before moving beyond pilots. Run it against the deployed app and the live Neon/Vercel environment you intend to charge customers on.
+Use this checklist before moving beyond pilots. Run it against the deployed app and the VPS/Docker environment with PostgreSQL and Caddy you intend to charge customers on.
 
 ## Preflight
 
 - Confirm migration history is verified using the [fresh or existing database migration procedure](production-readiness.md#migrations). Existing canonical installations require explicit baseline adoption; do not replay historical SQL scripts as a substitute.
-- Confirm Vercel Production env vars are set:
+- Confirm the application container environment is configured:
   - `DATABASE_URL`
   - `DATABASE_URL_UNPOOLED`
   - `NEXT_PUBLIC_APP_URL`
@@ -13,12 +13,12 @@ Use this checklist before moving beyond pilots. Run it against the deployed app 
   - `RESEND_API_KEY`
   - `EMAIL_FROM`
   - `PUBLIC_LINK_SECRET`
-  - `BLOB_READ_WRITE_TOKEN`
+  - `BLOB_READ_WRITE_TOKEN` if testing logo uploads (Vercel Blob remains in use)
   - Payfast vars if billing QA is in scope
 - Confirm `NEXT_PUBLIC_APP_URL` exactly matches the production domain.
 - Keep `BILLING_ENFORCEMENT=off` unless actively testing lockout behavior.
 - Keep `KEY_FEATURE_TRIAL_LOCK=on` and `KEY_FEATURE_TRIAL_DAYS=3` if testing the 3-day continuation flow.
-- Open Vercel Runtime Logs and be ready to search by `message`, `requestId`, `businessId`, `quoteId`, `invoiceId`, and `paymentId`.
+- Open Docker/container logs (`docker compose -f compose.prod.yml logs -f tradeflow`) and be ready to search by `message`, `requestId`, `businessId`, `quoteId`, `invoiceId`, and `paymentId`.
 
 ## Test Data
 
@@ -43,7 +43,7 @@ Expected:
 
 - User cannot log in before confirmation.
 - `users.email_verified_at` is `null`.
-- Vercel logs include `Registration created pending email verification`.
+- Application container logs include `Registration created pending email verification`.
 - `audit_events` includes `auth.register_pending_email_verification`.
 
 ## 2. Confirm Email
@@ -59,7 +59,7 @@ Expected:
 - Verification page says the account is confirmed.
 - `users.email_verified_at` is populated.
 - Login succeeds and lands on `/dashboard`.
-- Vercel logs include `Login succeeded`.
+- Application container logs include `Login succeeded`.
 
 ## 3. Create Customer
 
@@ -103,7 +103,7 @@ Expected:
 - Quote PDF downloads from `/api/quotes/:id/pdf`.
 - Public quote link opens.
 - `activity_events` includes `quote.created`.
-- Vercel logs include `Quote PDF generated` when the PDF is downloaded.
+- Application container logs include `Quote PDF generated` when the PDF is downloaded.
 
 ## 6. Send Quote
 
@@ -165,7 +165,7 @@ Expected:
 - Settings page saves successfully.
 - `businesses.logo_url` is populated.
 - Logo appears in generated PDFs.
-- If logo rendering fails, Vercel logs include `Invoice PDF logo fetch failed`, `Invoice PDF logo embed failed`, `Quote PDF logo fetch failed`, or `Quote PDF logo embed failed`.
+- If logo rendering fails, Application container logs include `Invoice PDF logo fetch failed`, `Invoice PDF logo embed failed`, `Quote PDF logo fetch failed`, or `Quote PDF logo embed failed`.
 
 ## 10. Download Invoice PDF
 
@@ -179,7 +179,7 @@ Expected:
 
 - PDF downloads with the invoice number filename.
 - PDF contains business details, customer details, invoice number, due date, line items, total, and logo.
-- Vercel logs include `Invoice PDF generated`.
+- Application container logs include `Invoice PDF generated`.
 
 ## 11. Password Recovery
 
@@ -222,7 +222,7 @@ Expected:
   - `billing_subscription_id`
   - `subscription_status=active`
   - `current_period_end`
-- Vercel logs include `Payfast ITN processed`.
+- Application container logs include `Payfast ITN processed`.
 
 ## 13. Failed And Cancelled Billing
 
@@ -240,7 +240,7 @@ Expected:
 - Failed ITN sets `subscription_status=past_due`.
 - Cancelled ITN sets `subscription_status=cancelled`.
 - With enforcement on, paid workflows redirect to `/dashboard/billing?error=Billing%20required`.
-- Vercel logs include `Billing access denied`.
+- Application container logs include `Billing access denied`.
 
 ## 14. Three-Day Feature Lock
 
@@ -250,7 +250,7 @@ Steps:
 
 1. Set `BILLING_ENFORCEMENT=off`.
 2. Set `KEY_FEATURE_TRIAL_LOCK=on`.
-3. Set a test business `trial_ends_at` to a past timestamp in Neon.
+3. Set a test business `trial_ends_at` to a past timestamp in the test PostgreSQL database.
 4. Try to create a customer, service, quote, or invoice.
 5. Open `/dashboard/billing`.
 

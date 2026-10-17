@@ -44,7 +44,7 @@ describe.skipIf(!adminUrl)("customer summaries (disposable PostgreSQL 17)", () =
     const version = Number((await admin.query("SHOW server_version_num")).rows[0].server_version_num);
     expect(version).toBeGreaterThanOrEqual(170000);
     expect(version).toBeLessThan(180000);
-    canonical = await readFile(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+    canonical = await readFile(new URL("../db/fixtures/canonical-schema.sql", import.meta.url), "utf8");
   });
 
   beforeEach(async () => {

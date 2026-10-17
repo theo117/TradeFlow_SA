@@ -2,6 +2,11 @@
 
 TradeFlow SA is safe for a controlled pilot only after these checks pass. Keep `BILLING_ENFORCEMENT=off` until PayFast reconciliation has passed in production-like conditions.
 
+Production runs standalone Next.js in Docker on the VPS behind Caddy. Inspect logs
+with `docker compose -f compose.prod.yml logs -f tradeflow`; use `x-request-id`
+for correlation when supplied by the reverse proxy. PostgreSQL and proxy
+infrastructure are managed outside this repository.
+
 ## Release Gates
 
 Every production deploy must pass:
@@ -24,13 +29,22 @@ The app now fails fast in production when these are missing:
 - `AUTH_SECRET`
 - `NEXT_PUBLIC_APP_URL`
 - `PUBLIC_LINK_SECRET`
-- `RESEND_API_KEY`
-- `EMAIL_FROM`
-- `BLOB_READ_WRITE_TOKEN`
+
+Email configuration (`RESEND_API_KEY` and `EMAIL_FROM`) is required when email
+delivery is enabled. `BLOB_READ_WRITE_TOKEN` is required for logo uploads and
+validated at startup only when `BLOB_ENABLED=true`. This flag does not disable
+upload/delete actions. Vercel Blob remains temporarily in use for logo storage;
+Vercel hosting is retired. Existing logo URLs and snapshot references must remain
+available.
 
 Billing variables are only required when `BILLING_ENFORCEMENT=on`. Keep it `off` for now.
 
 ## Migrations
+
+Drizzle migrations are the production schema authority.
+`db/fixtures/canonical-schema.sql` is a frozen fixture for tests/adoption validation,
+not the live schema authority. Historical SQL in `db/legacy/supabase-migrations/`
+is archived and is not automatically executed.
 
 Use `npm run db:migrate` for the production path. It prefers `DATABASE_URL_UNPOOLED`, falling back to `DATABASE_URL`; provide a **direct PostgreSQL connection**, not a transaction-mode pooler. Missing connection configuration fails without a localhost fallback. SQL errors exit non-zero, and migration hashes/order are checked against `drizzle/meta/_journal.json` before applying anything.
 
@@ -41,11 +55,11 @@ npm run db:migrate
 npm run db:migrate  # verifies history; reports 0 applied
 ```
 
-Do not apply `supabase/schema.sql` first. The runner creates `public.invoice_number_seq START WITH 1000` before the unchanged initial migration references it. This prerequisite uses `IF NOT EXISTS`, never a sequence reset. Drizzle applies pending SQL and its history insert transactionally. On failure, its DDL/history insert rolls back; the prerequisite sequence and empty migration-history table may remain, allowing a safe retry.
+Do not apply `db/fixtures/canonical-schema.sql` first. The runner creates `public.invoice_number_seq START WITH 1000` before the unchanged initial migration references it. This prerequisite uses `IF NOT EXISTS`, never a sequence reset. Drizzle applies pending SQL and its history insert transactionally. On failure, its DDL/history insert rolls back; the prerequisite sequence and empty migration-history table may remain, allowing a safe retry.
 
 ### Existing canonical installation: explicit one-time adoption
 
-Do not rerun canonical SQL or the historical `supabase/migrations` scripts as an adoption shortcut: some include data updates. Do not delete existing tables or invent migration-history rows manually.
+Do not rerun canonical SQL or the historical `db/legacy/supabase-migrations` scripts as an adoption shortcut: some include data updates. Do not delete existing tables or invent migration-history rows manually.
 
 1. Take a verified backup and restore it to a separate disposable PostgreSQL 17 database first. Rehearse this entire procedure on that copy.
 2. Pause application writes and automatic deploy/migration jobs during adoption. Both migration commands serialize with a PostgreSQL advisory lock; baseline also briefly locks existing public tables against writes/DDL while verifying them.
@@ -118,7 +132,7 @@ Without `MIGRATION_TEST_ADMIN_URL`, these database integration tests are skipped
 Migration `0001_recurring_generation_identity` adds nullable `invoices.recurring_template_id`
 and `invoices.recurring_period`, a template foreign key, a unique template/period index,
 and a check requiring both identity fields together. It does not backfill or change old
-invoice values or reset invoice numbering. `supabase/schema.sql` remains the frozen
+invoice values or reset invoice numbering. `db/fixtures/canonical-schema.sql` remains the frozen
 initial adoption fixture; it is not the latest schema. Use the migration runner to
 apply subsequent migrations after adoption.
 
@@ -359,18 +373,19 @@ configuration. No schema migration is required.
 
 Configure alerts for:
 
-- Vercel deployment failure
-- Vercel function errors above normal baseline
+- VPS SSH/Docker deployment failure
+- Application container errors/restarts above normal baseline and Caddy upstream failures
 - PayFast `/api/payfast/notify` non-2xx responses
 - WhatsApp webhook non-2xx responses
 - Resend delivery or bounce failures
-- Neon storage, connection, backup, and branch health
+- PostgreSQL disk usage, connections, backup freshness, and restore health
 
 Search logs by `requestId`, `businessId`, `quoteId`, `invoiceId`, `paymentId`, `pfPaymentId`, and `message`.
 
 ## Backup And Restore
 
-Before launch, rehearse restoring a Neon backup into a separate branch or project. Confirm:
+Before launch, rehearse restoring a verified PostgreSQL backup into a separate
+isolated database or server. Preserve the source backup and production data. Confirm:
 
 - Authenticated login works
 - A quote and invoice can be loaded
@@ -384,7 +399,9 @@ Do not test restore by overwriting production.
 If production is impaired:
 
 1. Set `BILLING_ENFORCEMENT=off`.
-2. Revert to the last known good Vercel deployment.
+2. Restore the last known good application image/revision through the VPS Docker
+   deployment procedure. Preserve PostgreSQL data and volumes; do not replay
+   historical SQL or assume application rollback reverses database migrations.
 3. Confirm `/login`, `/dashboard`, quote PDF, invoice PDF, and password reset.
 4. Check recent `audit_events` and `payfast_itn_events`.
 5. Write an incident note with start time, customer impact, root cause, fix, and follow-up.

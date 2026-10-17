@@ -33,7 +33,7 @@ describe.skipIf(!adminUrl)("production migrations (disposable PostgreSQL 17)", (
     const version = await admin.query("SHOW server_version_num");
     expect(Number(version.rows[0].server_version_num)).toBeGreaterThanOrEqual(170000);
     expect(Number(version.rows[0].server_version_num)).toBeLessThan(180000);
-    canonical = await readFile(path.join(root, "supabase/schema.sql"), "utf8");
+    canonical = await readFile(path.join(root, "db/fixtures/canonical-schema.sql"), "utf8");
   });
 
   afterAll(async () => {

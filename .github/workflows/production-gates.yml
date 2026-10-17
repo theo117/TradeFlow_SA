@@ -22,7 +22,6 @@ jobs:
       PUBLIC_LINK_SECRET: ci-public-link-secret-at-least-32-characters
       RESEND_API_KEY: ci_resend_key
       EMAIL_FROM: TradeFlow SA <ci@example.com>
-      BLOB_READ_WRITE_TOKEN: vercel_blob_ci_placeholder
     services:
       postgres:
         image: postgres:16
@@ -43,8 +42,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Apply canonical schema
-        run: psql "$DATABASE_URL_UNPOOLED" -f supabase/schema.sql
+      - name: Apply frozen PostgreSQL fixture
+        run: psql "$DATABASE_URL_UNPOOLED" -f db/fixtures/canonical-schema.sql
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test

@@ -16,7 +16,7 @@ Pass these checks with PayFast sandbox or live test payments:
 - A successful ITN sets `subscription_status=active`.
 - Failed and cancelled ITNs set `past_due` and `cancelled`.
 - Duplicate ITNs do not extend or change billing twice.
-- Vercel logs contain `Payfast ITN processed` for real processed events.
+- Application container logs (`docker compose -f compose.prod.yml logs tradeflow`) contain `Payfast ITN processed` for real processed events.
 
 ## Reconciliation Query
 
