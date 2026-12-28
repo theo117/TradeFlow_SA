@@ -52,6 +52,17 @@ available.
 
 Billing variables are only required when `BILLING_ENFORCEMENT=on`. Keep it `off` for now.
 
+## Sign-up and Google login
+
+Anyone can create an account at `/register`. Each method appears only when it can work:
+
+- Google: set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and allow
+  `<public URL>/api/auth/callback/google` in Google Cloud Console.
+- Email and password: needs working email delivery, because new addresses must be confirmed.
+
+With neither configured, `/register` says that new accounts are unavailable. Google
+sign-ins are matched to existing accounts by verified email address.
+
 ## Migrations
 
 Drizzle migrations are the production schema authority.

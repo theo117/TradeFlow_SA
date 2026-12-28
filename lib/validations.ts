@@ -13,7 +13,7 @@ export const loginSchema = z.object({
 });
 
 export const registerSchema = z.object({
-  businessName: z.string().min(2),
+  businessName: z.string().trim().min(2).max(120),
   email: emailSchema,
   password: z.string().min(10)
 });

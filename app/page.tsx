@@ -16,7 +16,7 @@ export default function HomePage() {
             <Link href="/login" className={buttonVariants({ variant: "secondary" })}>
               Login
             </Link>
-            <Link href="/login" className={buttonVariants({})}>
+            <Link href="/register" className={buttonVariants({})}>
               Get started
             </Link>
           </div>

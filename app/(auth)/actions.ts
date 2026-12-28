@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthError, CredentialsSignin } from "next-auth";
 import { eq } from "drizzle-orm";
@@ -21,6 +21,7 @@ import {
   resetPasswordWithToken,
   sendPasswordResetEmail
 } from "@/lib/password-reset";
+import { isEmailEnabled } from "@/lib/env";
 import { buildRateLimitKey, consumeRateLimit } from "@/lib/rate-limit";
 import { hashPassword } from "@/lib/password";
 import {
@@ -74,20 +75,6 @@ async function enforceAnonymousActionLimit({
   }
 }
 
-async function clearAuthSessionCookies() {
-  const cookieStore = await cookies();
-  const sessionCookiePrefixes = [
-    "authjs.session-token",
-    "__Secure-authjs.session-token"
-  ];
-
-  for (const cookie of cookieStore.getAll()) {
-    if (sessionCookiePrefixes.some((prefix) => cookie.name.startsWith(prefix))) {
-      cookieStore.delete(cookie.name);
-    }
-  }
-}
-
 export async function login(formData: FormData) {
   try {
     await signIn("credentials", {
@@ -105,139 +92,71 @@ export async function login(formData: FormData) {
   }
 }
 
-// Public signup is deliberately dormant; a direct server-action request must
-// not bypass the unavailable registration page. No environment opt-in.
-const PUBLIC_REGISTRATION_ENABLED = false;
-
 export async function register(formData: FormData) {
-  if (!PUBLIC_REGISTRATION_ENABLED) redirect("/login");
+  // Unconfirmed accounts cannot log in, so never create one without delivery.
+  if (!isEmailEnabled()) redirect("/register?code=unavailable");
   const startedAt = Date.now();
+  const ip = getClientIp(await headers());
+
   try {
-    await clearAuthSessionCookies();
-    const headerStore = await headers();
-    const forwardedFor = headerStore.get("x-forwarded-for");
-    const ip = forwardedFor?.split(",")[0]?.trim() ?? null;
     const payload = registerSchema.parse({
       businessName: formData.get("businessName"),
-      email: formData.get("email"),
+      email: String(formData.get("email") ?? "").trim(),
       password: formData.get("password")
     });
-
     const email = payload.email.toLowerCase();
-    await enforceAnonymousActionLimit({
-      action: "register",
-      ip,
-      email,
-      redirectTo:
-        "/register?error=Too%20many%20registration%20attempts.%20Please%20wait%2015%20minutes."
-    });
-    const [existingUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-
-    if (existingUser) {
-      redirect("/register?error=An%20account%20with%20that%20email%20already%20exists");
-    }
+    // Limit by visitor as well: each attempt can use a different address.
+    await enforceAnonymousActionLimit({ action: "register-ip", ip, redirectTo: "/register?code=too_many_attempts" });
+    await enforceAnonymousActionLimit({ action: "register", ip, email, redirectTo: "/register?code=too_many_attempts" });
 
     const passwordHash = await hashPassword(payload.password);
-
-    const userId = await db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(users)
-        .values({
-          email,
-          passwordHash
-        })
+    const account = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(users).values({ email, passwordHash })
+        .onConflictDoNothing({ target: users.email })
         .returning({ id: users.id });
-
+      if (!created) {
+        // Never replace the stored password: this visitor has proven nothing yet.
+        const [existing] = await tx.select({ id: users.id, emailVerifiedAt: users.emailVerifiedAt })
+          .from(users).where(eq(users.email, email)).limit(1);
+        return { id: existing.id, created: false, needsVerification: !existing.emailVerifiedAt };
+      }
       await tx.insert(businesses).values({
-        ownerId: user.id,
+        ownerId: created.id,
         name: payload.businessName,
         email,
-        trialEndsAt: new Date(
-          Date.now() + getKeyFeatureTrialDays() * 24 * 60 * 60 * 1000
-        ).toISOString()
+        trialEndsAt: new Date(Date.now() + getKeyFeatureTrialDays() * 24 * 60 * 60 * 1000).toISOString()
       });
-
-      return user.id;
+      return { id: created.id, created: true, needsVerification: true };
     });
 
-    const verification = await createEmailVerificationToken(userId);
-    let verificationEmailSent = true;
-
-    try {
-      await sendEmailVerification({
-        email,
-        verificationUrl: verification.url
-      });
-    } catch (error) {
-      verificationEmailSent = false;
-      logError("Email verification send failed during registration", error, {
-        userId,
-        ip,
-        ms: Date.now() - startedAt
-      });
+    if (account.created) {
       await logAuditEvent({
-        action: "auth.email_verification_send_failed",
+        action: "auth.register_pending_email_verification",
         entityType: "user",
-        entityId: userId,
-        userId,
-        ip,
-        metadata: {
-          reason: error instanceof Error ? error.message : String(error)
-        }
+        entityId: account.id,
+        userId: account.id,
+        ip
       });
+      logInfo("Registration created pending email verification", { userId: account.id, ip, ms: Date.now() - startedAt });
     }
 
-    await logAuditEvent({
-      action: "auth.register_pending_email_verification",
-      entityType: "user",
-      entityId: email,
-      ip,
-      metadata: { businessName: payload.businessName, email }
-    });
-    logInfo("Registration created pending email verification", {
-      ip,
-      userId,
-      ms: Date.now() - startedAt
-    });
-
-    const verifyParams = new URLSearchParams({
-      email
-    });
-
-    if (verificationEmailSent) {
-      verifyParams.set("sent", "1");
-    } else {
-      verifyParams.set(
-        "error",
-        "We created your account, but could not send the confirmation email. Please try resending it in a minute or contact support."
-      );
+    if (account.needsVerification) {
+      try {
+        const verification = await createEmailVerificationToken(account.id);
+        await sendEmailVerification({ email, verificationUrl: verification.url });
+      } catch (error) {
+        // The account exists and the next page offers another link.
+        logError("Email verification send failed during registration", error, { userId: account.id, ip });
+      }
     }
 
-    redirect(`/verify-email?${verifyParams.toString()}`);
+    // The same answer for new and existing addresses, so it reveals neither.
+    redirect("/verify-email?registered=1");
   } catch (error) {
-    if (error instanceof AuthError) {
-      logWarn("Registration auto-login failed", {
-        ms: Date.now() - startedAt
-      });
-      redirect("/login?error=Unable%20to%20log%20in%20after%20registration");
-    }
-    if (error instanceof ZodError) {
-      logWarn("Registration validation failed", {
-        ms: Date.now() - startedAt
-      });
-      redirect("/register?error=Please%20complete%20all%20required%20fields");
-    }
-
-    if (!isRedirectError(error)) {
-      logError("Registration failed", error, {
-        ms: Date.now() - startedAt
-      });
-    }
-    throw error;
+    if (isRedirectError(error)) throw error;
+    if (error instanceof ZodError) redirect("/register?code=invalid");
+    logError("Registration failed", error, { ip, ms: Date.now() - startedAt });
+    redirect("/register?code=unavailable");
   }
 }
 

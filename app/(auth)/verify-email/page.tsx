@@ -7,13 +7,14 @@ import { recoveryErrorMessage } from "@/lib/auth-messages";
 import { confirmEmail, resendEmailVerification } from "../actions";
 
 export default async function VerifyEmailPage({ searchParams }: {
-  searchParams: Promise<{ token?: string; sent?: string; code?: string }>;
+  searchParams: Promise<{ token?: string; sent?: string; registered?: string; code?: string }>;
 }) {
   const params = await searchParams;
   const validToken = typeof params.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(params.token);
   const error = recoveryErrorMessage(params.code ?? (params.token && !validToken ? "invalid_token" : undefined));
   return <AuthShell title="Verify your email" subtitle="Confirm your email address before logging in.">
     {error ? <p role="alert" className="text-sm text-rose-700">{error}</p> : null}
+    {params.registered === "1" ? <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">Check your email and open the link to finish creating your account. No email? Request another below. If you already have an account, log in or reset your password.</p> : null}
     {params.sent === "1" ? <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">If an account needs verification, a confirmation link will be sent when email delivery is available.</p> : null}
     {validToken ? <form action={confirmEmail} className="space-y-4">
       <input type="hidden" name="token" value={params.token} />
