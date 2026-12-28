@@ -9,12 +9,11 @@ function buildMailtoUrl({
   subject: string;
   body: string;
 }) {
-  const params = new URLSearchParams({
-    subject,
-    body
-  });
+  // Mail clients read "+" literally, so URLSearchParams' form encoding would put
+  // plus signs between words. RFC 6068 also requires CRLF line breaks.
+  const encodedBody = encodeURIComponent(body.replace(/\r?\n/g, "\r\n"));
 
-  return `mailto:${encodeURIComponent(to)}?${params.toString()}`;
+  return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodedBody}`;
 }
 
 export function buildInvoiceEmailUrl({

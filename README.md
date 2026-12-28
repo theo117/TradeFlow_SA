@@ -120,6 +120,9 @@ npm run typecheck
 npm test
 ```
 
+`npm test` skips the PostgreSQL integration suites. To run everything, see
+[Release Gates](docs/production-readiness.md#release-gates).
+
 ## Deployment
 
 Production runs standalone Next.js in Docker on a VPS, backed by PostgreSQL and

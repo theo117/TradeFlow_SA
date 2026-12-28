@@ -160,8 +160,8 @@ export async function createInvoiceFromRecurringTemplate(
 
   try {
     const intent = z.object({
-      templateId: z.string().uuid(),
-      period: z.string().date()
+      templateId: z.guid(),
+      period: z.iso.date()
     }).safeParse({ templateId, period: intendedPeriod });
     if (!intent.success) {
       return { error: true, message: "Refresh recurring invoices and choose a valid billing period" };

@@ -24,6 +24,10 @@ function parsePlan(value: string | null): BillingPlan | null {
   return null;
 }
 
+function escapeAttribute(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export async function GET(request: Request) {
   if (!isBillingEnabled()) {
     return new NextResponse("Billing is disabled", { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -72,13 +76,14 @@ export async function GET(request: Request) {
     amount,
     item_name: itemName,
     item_description: `${itemName} access for TradeFlow SA`,
+    // PayFast's documented attribute order puts custom fields before subscriptions.
+    custom_str1: business.id,
+    custom_str2: plan,
     subscription_type: "1",
     billing_date: new Date().toISOString().slice(0, 10),
     recurring_amount: amount,
     frequency: "3",
-    cycles: "0",
-    custom_str1: business.id,
-    custom_str2: plan
+    cycles: "0"
   };
 
   const signature = createPayfastSignature(fields, passphrase);
@@ -88,7 +93,7 @@ export async function GET(request: Request) {
   })
     .map(
       ([key, value]) =>
-        `<input type="hidden" name="${key}" value="${String(value).replace(/"/g, "&quot;")}" />`
+        `<input type="hidden" name="${key}" value="${escapeAttribute(String(value))}" />`
     )
     .join("");
 

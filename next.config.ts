@@ -43,7 +43,8 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
-      bodySizeLimit: "2mb"
+      // Leaves room for the other settings fields around a 2MB logo.
+      bodySizeLimit: "3mb"
     }
   },
   images: {

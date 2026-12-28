@@ -91,7 +91,8 @@ describe("payfast billing", () => {
         },
         "test passphrase"
       )
-    ).toBe("e6ad865c6ac3b3211781828657b4a0ab");
+      // md5 of the PHP urlencode() form PayFast uses: "...&passphrase=test+passphrase"
+    ).toBe("2b922caef41ee111b951564ed32ff44d");
   });
 
   it("maps ITN payment statuses into subscription statuses", () => {

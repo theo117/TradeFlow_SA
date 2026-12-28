@@ -10,6 +10,9 @@ export default defineConfig({
     }
   },
   test: {
+    // Database suites hash real passwords and run migrations; CI runners are slow.
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
     // Auth.js uses Next.js extensionless imports; let Vite resolve them in real-auth tests.
     server: { deps: { inline: ["next-auth"] } },
     pool: "threads",

@@ -2,7 +2,7 @@ import { z, ZodError } from "zod";
 import { isNextRedirectError } from "@/lib/navigation";
 import { logError } from "@/lib/observability";
 
-export const validId = (value: unknown): value is string => z.string().uuid().safeParse(value).success;
+export const validId = (value: unknown): value is string => z.guid().safeParse(value).success;
 export function requireValidId(value: unknown) {
   if (!validId(value)) throw new ZodError([{ code: "custom", path: [], message: "Invalid record identifier" }]);
 }

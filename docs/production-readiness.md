@@ -15,11 +15,24 @@ Every production deploy must pass:
 - `npm run db:migrate` on an empty disposable database, plus the PostgreSQL migration tests below
 - `npm run typecheck`
 - `npm run lint`
-- `npm run test`
+- `npm run test:db`
 - `npm run build`
 - `npm audit --audit-level=high`
 
-The existing GitHub Actions workflow in `.github/workflows/production-gates.yml` still initializes its test database with canonical SQL. Run the migration integration checks below as well; that workflow does not yet exercise the production migration path.
+`.github/workflows/production-gates.yml` runs all of these on pull requests, and `deploy.yml` runs them again on `main` before deploying. It applies the Drizzle migrations to an empty database and runs every PostgreSQL integration suite.
+
+Deployment runs `migrate` before replacing the application container. If a migration fails, the deployment stops and the previous version keeps running. An installation created from canonical SQL must complete the one-time adoption below first, or its next deployment stops at this step.
+
+To run every suite locally, use a disposable PostgreSQL 17 server:
+
+```bash
+docker run -d --rm --name tradeflow-test-pg -e POSTGRES_PASSWORD=postgres \
+  -p 127.0.0.1:55432:5432 postgres:17
+TEST_PG_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npm run test:db
+docker rm -f tradeflow-test-pg
+```
+
+Plain `npm test` skips the database suites when no server is configured.
 
 ## Required Production Environment
 

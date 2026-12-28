@@ -8,7 +8,8 @@ export function normalizeRedirectTarget(value: FormDataEntryValue | string | nul
     return fallback;
   }
 
-  return value.startsWith("/") ? value : fallback;
+  // "//host" and "/\\host" are treated by browsers as another site.
+  return /^\/(?![/\\])/.test(value) && !/[\u0000-\u001f]/.test(value) ? value : fallback;
 }
 
 export function calculateQuoteTotal(items: Array<{ subtotal: number }>) {

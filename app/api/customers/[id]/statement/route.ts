@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { validId } from "@/lib/action-errors";
 import { requirePaidBusiness } from "@/lib/auth";
 import { csvResponse } from "@/lib/csv";
 import { db } from "@/lib/db";
@@ -13,6 +14,10 @@ export async function GET(
 ) {
   const business = await requirePaidBusiness();
   const { id } = await context.params;
+
+  if (!validId(id)) {
+    return new NextResponse("Customer not found", { status: 404 });
+  }
 
   const [customer] = await db
     .select({ id: customers.id, name: customers.name })

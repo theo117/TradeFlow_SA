@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { logActivityEvent } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { quotes } from "@/lib/db/schema";
@@ -48,10 +48,18 @@ export async function acceptQuote(formData: FormData) {
     redirect(publicUrl.toString());
   }
 
-  await db
+  // Re-check the status in the update: the owner may withdraw the quote, or the
+  // customer may double-click, between the read above and this write.
+  const [accepted] = await db
     .update(quotes)
     .set({ status: "accepted" })
-    .where(eq(quotes.id, quoteId));
+    .where(and(eq(quotes.id, quoteId), eq(quotes.status, "sent")))
+    .returning({ id: quotes.id });
+
+  if (!accepted) {
+    publicUrl.searchParams.set("error", "This quote was just updated. Please check its current status.");
+    redirect(publicUrl.toString());
+  }
 
   await logActivityEvent({
     businessId: quote.businessId,

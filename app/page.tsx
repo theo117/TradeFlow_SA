@@ -51,7 +51,7 @@ export default function HomePage() {
           <div className="space-y-1">
             <p>© 2026 TradeFlow SA</p>
             <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
-              pwoered by teodor dev tech
+              powered by teodor dev tech
             </p>
           </div>
           <nav className="flex flex-wrap gap-3">

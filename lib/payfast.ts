@@ -8,7 +8,7 @@ type PayfastFieldValue = string | number | undefined | null;
 export function getPayfastConfig() {
   const merchantId = process.env.PAYFAST_MERCHANT_ID;
   const merchantKey = process.env.PAYFAST_MERCHANT_KEY;
-  const passphrase = process.env.PAYFAST_PASSPHRASE;
+  const passphrase = process.env.PAYFAST_PASSPHRASE?.trim();
 
   if (!merchantId || !merchantKey || !passphrase) {
     throw new Error("Payfast environment variables are not configured.");
@@ -48,21 +48,41 @@ export function getPlanLabel(plan: BillingPlan) {
   return plan === "starter" ? "Starter" : "Pro";
 }
 
+// PayFast hashes PHP urlencode() output, which escapes more than encodeURIComponent.
+// Without this, a business name such as "Thabo's Plumbing" breaks the signature.
+function phpUrlEncode(value: string) {
+  return encodeURIComponent(value)
+    .replace(/[!'()*~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/%20/g, "+");
+}
+
 export function createPayfastSignature(
   fields: Record<string, PayfastFieldValue>,
   passphrase: string
 ) {
   const payload = Object.entries(fields)
     .filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .map(
-      ([key, value]) =>
-        `${key}=${encodeURIComponent(String(value)).replace(/%20/g, "+")}`
-    )
+    .map(([key, value]) => `${key}=${phpUrlEncode(String(value))}`)
     .join("&");
 
+  return signPayfastPayload(payload, passphrase);
+}
+
+function signPayfastPayload(payload: string, passphrase: string) {
   return createHash("md5")
-    .update(`${payload}&passphrase=${encodeURIComponent(passphrase)}`)
+    .update(`${payload}&passphrase=${phpUrlEncode(passphrase)}`)
     .digest("hex");
+}
+
+// Unlike checkout, notifications are signed over every posted field that precedes
+// the signature, in order and including blank ones (name_last=, custom_str3=, ...).
+export function buildPayfastNotificationPayload(body: string) {
+  const entries = [...new URLSearchParams(body)];
+  const signatureIndex = entries.findIndex(([key]) => key === "signature");
+  return entries
+    .slice(0, signatureIndex === -1 ? undefined : signatureIndex)
+    .map(([key, value]) => `${key}=${phpUrlEncode(value)}`)
+    .join("&");
 }
 
 export function parsePayfastPaymentStatus(
@@ -104,26 +124,11 @@ export async function validatePayfastNotification(
   }
 
   const { passphrase, validateUrl } = getPayfastConfig();
-  const params = new URLSearchParams(body);
-  const fields = Object.fromEntries(params.entries());
-  const expectedSignature = createPayfastSignature(
-    Object.fromEntries(
-      Object.entries(fields).filter(([key]) => key !== "signature")
-    ),
-    passphrase
-  );
+  const validationBody = buildPayfastNotificationPayload(body);
 
-  if (expectedSignature !== signature) {
+  if (signPayfastPayload(validationBody, passphrase) !== signature) {
     return false;
   }
-
-  const validationBody = Object.entries(fields)
-    .filter(([key]) => key !== "signature")
-    .map(
-      ([key, value]) =>
-        `${key}=${encodeURIComponent(value).replace(/%20/g, "+")}`
-    )
-    .join("&");
 
   const response = await fetch(validateUrl, {
     method: "POST",

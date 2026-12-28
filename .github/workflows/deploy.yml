@@ -6,8 +6,17 @@ on:
       - main
   workflow_dispatch:
 
+# Never run two deployments against the server at once.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
+  gates:
+    uses: ./.github/workflows/production-gates.yml
+
   deploy:
+    needs: gates
     runs-on: ubuntu-latest
 
     steps:
@@ -31,9 +40,14 @@ jobs:
             cd ~/server-infrastructure/apps/TradeFlow_SA
 
             git fetch origin
-            git reset --hard origin/main
+            # Deploy exactly the commit that passed the checks.
+            git reset --hard ${{ github.sha }}
 
             docker compose -f compose.prod.yml build
-            docker compose -f compose.prod.yml up -d
+
+            # Migrate first. If this fails, the script stops here and the
+            # previous version keeps running.
+            docker compose -f compose.prod.yml run --rm -T migrate
+            docker compose -f compose.prod.yml up -d tradeflow
 
             docker image prune -f
