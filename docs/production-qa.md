@@ -37,7 +37,7 @@ Steps:
 
 1. Open `/register`.
 2. Register with the test business, email, and a 10+ character password.
-3. Confirm the app sends you to `/verify-email?sent=1`.
+3. Confirm the app sends you to `/verify-email?registered=1`.
 
 Expected:
 

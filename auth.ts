@@ -1,8 +1,11 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import { attemptLogin, buildLoginThrottleKey } from "@/lib/login-rate-limit";
 import Credentials from "next-auth/providers/credentials";
+import Google from "next-auth/providers/google";
 import { eq } from "drizzle-orm";
 import authConfig from "@/auth.config";
+import { logAuditEvent } from "@/lib/audit";
+import { findOrCreateGoogleUser, getGoogleCredentials } from "@/lib/google-auth";
 import { verifyPassword } from "@/lib/password";
 import { loginSchema } from "@/lib/validations";
 import { db } from "@/lib/db";
@@ -11,10 +14,30 @@ import { users } from "@/lib/db/schema";
 class LoginThrottled extends CredentialsSignin { code = "too_many_attempts"; }
 class EmailNotVerified extends CredentialsSignin { code = "email_not_verified"; }
 
+// Behind the reverse proxy, Next.js sees the container's own address. Google only
+// accepts the public callback address, so give Auth.js that one explicitly.
+if (process.env.NODE_ENV === "production" && !process.env.AUTH_URL && process.env.NEXT_PUBLIC_APP_URL) {
+  process.env.AUTH_URL = process.env.NEXT_PUBLIC_APP_URL;
+}
+
+const google = getGoogleCredentials();
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
   callbacks: {
     ...authConfig.callbacks,
+    async signIn({ account, profile, user }) {
+      if (account?.provider !== "google") return true;
+      // Accounts are matched by address, so Google must have verified it.
+      if (!profile?.email || profile.email_verified !== true) return "/login?code=google_unverified";
+      const { created, ...owner } = await findOrCreateGoogleUser(profile.email, profile.name);
+      // Auth.js builds the session from this object.
+      Object.assign(user, owner);
+      if (created) {
+        await logAuditEvent({ action: "auth.registered_with_google", entityType: "user", entityId: owner.id, userId: owner.id });
+      }
+      return true;
+    },
     async jwt(args) {
       const token = authConfig.callbacks.jwt(args);
       if (!token.sub) return null;
@@ -27,6 +50,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }
   },
   providers: [
+    ...(google ? [Google({ ...google, authorization: { params: { prompt: "select_account" } } })] : []),
     Credentials({
       credentials: {
         email: {},

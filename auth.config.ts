@@ -8,7 +8,8 @@ const authConfig = {
     strategy: "jwt"
   },
   pages: {
-    signIn: "/login"
+    signIn: "/login",
+    error: "/login"
   },
   callbacks: {
     jwt({ token, user }) {

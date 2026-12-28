@@ -41,7 +41,7 @@ export function AuthShell({
               ))}
             </nav>
             <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
-              pwoered by teodor dev tech
+              powered by teodor dev tech
             </p>
           </div>
         </Card>

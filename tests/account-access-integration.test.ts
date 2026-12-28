@@ -13,6 +13,7 @@ import * as schema from "../lib/db/schema";
 const state = vi.hoisted(() => {
   vi.stubEnv("AUTH_SECRET", "h01-synthetic-auth-secret-for-disposable-tests-only");
   vi.stubEnv("AUTH_URL", "http://localhost:3000");
+  vi.stubEnv("GOOGLE_CLIENT_ID", "synthetic-client"); vi.stubEnv("GOOGLE_CLIENT_SECRET", "synthetic-secret");
   return { db: undefined as unknown as PostgresJsDatabase<typeof schema>, cookie: "" };
 });
 // Only the database destination and Next.js request-header boundary are replaced.
@@ -77,6 +78,7 @@ describe.skipIf(!adminUrl)("account access H01/H02 (disposable PostgreSQL 17)", 
     await pool.query("INSERT INTO businesses(id,owner_id,name,subscription_status,current_period_end) VALUES ($1,$2,'One','active','2099-01-01'),($3,$4,'Two','active','2099-01-01')", [id(3),id(1),id(4),id(2)]);
     client = postgres(url.href, { prepare: false, max: 4, connection: { application_name: "h01_auth_test" } });
     state.db = drizzle(client, { schema }); state.cookie = "";
+    vi.stubEnv("GOOGLE_CLIENT_ID", "synthetic-client");
     vi.stubEnv("EMAIL_ENABLED", "true"); vi.stubEnv("RESEND_API_KEY", "synthetic"); vi.stubEnv("EMAIL_FROM", "noreply@example.test");
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
     await pool.query("INSERT INTO customers(id,business_id,name) VALUES ($1,$2,'Synthetic customer')", [id(5),id(3)]);
@@ -136,11 +138,104 @@ describe.skipIf(!adminUrl)("account access H01/H02 (disposable PostgreSQL 17)", 
   }
   function code(response: Response) { return new URL(response.headers.get("location")!, baseUrl).searchParams.get("code"); }
 
-  it("keeps the registration page and direct action disabled without creating users", async () => {
-    const before = await data();
-    expect(await destination(() => RegisterPage())).toBe("/login");
-    expect(await destination(() => register(form({ email: "new@example.test", password: newPassword, businessName: "New" })))).toBe("/login");
-    expect(await data()).toEqual(before); expect(fetch).not.toHaveBeenCalled();
+  const signUp = (email: string, password = newPassword) => destination(() => register(form({ email, password, businessName: " New Business " })));
+  const registerHtml = async (params = {}) => renderToStaticMarkup(await RegisterPage({ searchParams: Promise.resolve(params) }));
+  async function google(profile: Record<string, unknown>) {
+    const jar = new Map<string, string>(); const csrfToken = await csrf(jar);
+    // Only Google's own endpoints are replaced; state, PKCE and token checks are real.
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/.well-known/openid-configuration")) return Response.json({
+        issuer: "https://accounts.google.com", authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+        token_endpoint: "https://oauth2.googleapis.com/token", userinfo_endpoint: "https://openidconnect.googleapis.com/v1/userinfo", jwks_uri: "https://www.googleapis.com/oauth2/v3/certs"
+      });
+      if (url !== "https://oauth2.googleapis.com/token") throw new Error(`Unexpected request to ${url}`);
+      const now = Math.floor(Date.now() / 1000); const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+      const claims = { iss: "https://accounts.google.com", aud: "synthetic-client", sub: "google-1", iat: now, exp: now + 300, ...profile };
+      return Response.json({ access_token: "synthetic", token_type: "Bearer", expires_in: 300, id_token: `${part({ alg: "RS256" })}.${part(claims)}.${part("signature")}` });
+    });
+    const start = await handlers.POST(new NextRequest(`${baseUrl}/api/auth/signin/google`, { method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookieHeader(jar) },
+      body: new URLSearchParams({ csrfToken, callbackUrl: `${baseUrl}/dashboard` }).toString() }));
+    mergeCookies(jar, start);
+    const authorize = new URL(start.headers.get("location")!);
+    expect(authorize.host).toBe("accounts.google.com");
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${baseUrl}/api/auth/callback/google`);
+    const callback = new URL(`${baseUrl}/api/auth/callback/google?code=synthetic`);
+    const returned = authorize.searchParams.get("state"); if (returned) callback.searchParams.set("state", returned);
+    const response = await handlers.GET(new NextRequest(callback, { headers: { cookie: cookieHeader(jar) } }));
+    mergeCookies(jar, response);
+    return { response, cookie: cookieHeader(jar) };
+  }
+
+  it("registers an unverified account with its own business, which can log in only after confirmation", async () => {
+    expect(await signUp(" New@Example.test ")).toBe("/verify-email?registered=1");
+    const user = (await pool.query("SELECT u.*, b.name AS business FROM users u JOIN businesses b ON b.owner_id=u.id WHERE u.email='new@example.test'")).rows;
+    expect(user).toHaveLength(1); expect(user[0]).toMatchObject({ business: "New Business", email_verified_at: null });
+    expect(code((await login(newPassword, "new@example.test")).response)).toBe("email_not_verified");
+    const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]!.body)); expect(sent.to).toBe("new@example.test");
+    const token = sent.html.match(/token=([A-Za-z0-9_-]{43})/)[1];
+    expect(await destination(() => confirmEmail(form({ token })))).toBe("/login?success=email_verified");
+    expect(await session((await login(newPassword, "new@example.test")).cookie)).toMatchObject({ user: { id: user[0].id } });
+  });
+  it("answers sign-up identically for existing addresses and mail failures, without changing stored passwords", async () => {
+    await pool.query("UPDATE users SET email_verified_at=null WHERE id=$1", [id(2)]);
+    const before = (await data()).users;
+    expect(await signUp("one@example.test")).toBe("/verify-email?registered=1"); expect(fetch).not.toHaveBeenCalled();
+    expect(await signUp("two@example.test")).toBe("/verify-email?registered=1"); expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await data()).users).toEqual(before);
+    vi.mocked(fetch).mockRejectedValue(new Error("Private mail provider error"));
+    expect(await signUp("three@example.test")).toBe("/verify-email?registered=1");
+  });
+  it("creates one account for simultaneous sign-ups", async () => {
+    expect(await Promise.all([1, 2, 3].map(() => signUp("new@example.test")))).toEqual(Array(3).fill("/verify-email?registered=1"));
+    expect((await pool.query("SELECT count(*)::int AS n FROM businesses")).rows[0].n).toBe(3);
+  });
+  it("limits sign-ups per visitor and rejects invalid or undeliverable ones without creating users", async () => {
+    const before = (await data()).users;
+    expect(await signUp("new@example.test", "short")).toBe("/register?code=invalid");
+    vi.stubEnv("EMAIL_ENABLED", "false"); expect(await signUp("new@example.test")).toBe("/register?code=unavailable");
+    expect((await data()).users).toEqual(before);
+    vi.stubEnv("EMAIL_ENABLED", "true");
+    for (let i = 0; i < 5; i++) expect(await signUp(`new${i}@example.test`)).toBe("/verify-email?registered=1");
+    expect(await signUp("new6@example.test")).toBe("/register?code=too_many_attempts");
+  });
+  it("offers only the sign-up methods that are configured", async () => {
+    let html = await registerHtml({ code: "PRIVATE_DATABASE_ERROR" });
+    expect(html).toContain("Sign up with Google"); expect(html).toContain('name="password"'); expect(html).not.toContain("PRIVATE_DATABASE_ERROR");
+    vi.stubEnv("EMAIL_ENABLED", "false"); html = await registerHtml();
+    expect(html).toContain("Sign up with Google"); expect(html).not.toContain('name="password"');
+    vi.stubEnv("GOOGLE_CLIENT_ID", ""); html = await registerHtml();
+    expect(html).not.toContain("Sign up with Google"); expect(html).toContain("not available right now");
+    const loginHtml = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(loginHtml).not.toContain("Continue with Google"); expect(loginHtml).toContain("/register");
+  });
+  it("creates an account on first Google sign-in and reuses it afterwards", async () => {
+    const profile = { email: "Google@Example.test", email_verified: true, name: "Google Owner" };
+    const first = await google(profile); expect(first.response.headers.get("location")).toBe(`${baseUrl}/dashboard`);
+    const rows = (await pool.query("SELECT u.id, b.name FROM users u JOIN businesses b ON b.owner_id=u.id WHERE u.email='google@example.test'")).rows;
+    expect(rows).toEqual([{ id: expect.any(String), name: "Google Owner" }]);
+    expect(await session(first.cookie)).toMatchObject({ user: { id: rows[0].id } });
+    expect(await session((await google(profile)).cookie)).toMatchObject({ user: { id: rows[0].id } });
+    expect((await pool.query("SELECT count(*)::int AS n FROM users")).rows[0].n).toBe(3);
+    expect(code((await login("oauth:google", "google@example.test")).response)).toBe("credentials");
+  });
+  it("signs Google users in to their existing account, keeping a verified password", async () => {
+    await pool.query("UPDATE users SET session_version=4 WHERE id=$1", [id(1)]); const before = await account();
+    expect(await session((await google({ email: "one@example.test", email_verified: true })).cookie)).toMatchObject({ user: { id: id(1) } });
+    expect(await account()).toEqual(before); expect(await session((await login()).cookie)).toMatchObject({ user: { id: id(1) } });
+  });
+  it("discards a password and links set by someone who never confirmed the address", async () => {
+    await pool.query("UPDATE users SET email_verified_at=null WHERE id=$1", [id(1)]);
+    const reset = await createPasswordResetToken(id(1)); const verification = await createEmailVerificationToken(id(1));
+    expect(await session((await google({ email: "one@example.test", email_verified: true })).cookie)).toMatchObject({ user: { id: id(1) } });
+    expect(code((await login()).response)).toBe("credentials");
+    expect((await resetPasswordWithToken({ token: reset.token, password: newPassword })).ok).toBe(false);
+    expect((await verifyEmailToken(verification.token)).ok).toBe(false);
+  });
+  it.each([false, undefined, "true"])("refuses Google addresses with email_verified=%s", async (email_verified) => {
+    const before = await data(); const result = await google({ email: "one@example.test", email_verified });
+    expect(code(result.response)).toBe("google_unverified"); expect(await session(result.cookie)).toBeNull(); expect(await data()).toEqual(before);
   });
   it("verifies only the token's user once, including concurrent submissions", async () => {
     await pool.query("UPDATE users SET email_verified_at=null");
