@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { VoiceRecorder } from "./voice-recorder";
 import { Plus, Trash2 } from "lucide-react";
 import { PendingButton } from "@/components/forms/pending-button";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export function QuoteBuilderForm({
   services,
   action
 }: QuoteBuilderFormProps) {
+  const [customerId, selectCustomer] = useState("");
   const [submissionKey] = useState(() => crypto.randomUUID());
   const [items, setItems] = useState<ItemRow[]>([
     { rowId: crypto.randomUUID(), service_id: services[0]?.id ?? "", quantity: 1 }
@@ -88,7 +90,7 @@ export function QuoteBuilderForm({
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <Field htmlFor="customerId" label="Customer">
-            <Select id="customerId" name="customerId" required>
+            <Select id="customerId" name="customerId" onChange={(e) => selectCustomer(e.target.value)} required>
               <option value="">Select a customer</option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
@@ -106,6 +108,15 @@ export function QuoteBuilderForm({
           </Field>
         </div>
       </div>
+
+      {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1" && (
+        <VoiceRecorder
+          key={customerId}
+          customer={customers.find((c) => c.id === customerId)?.name}
+          services={services}
+          apply={(lines) => setItems(lines.map((line) => ({ ...line, rowId: crypto.randomUUID() })))}
+        />
+      )}
 
       <div className="space-y-4 rounded-[28px] border border-slate-200/80 bg-white/95 p-6 shadow-sm">
         <div className="flex items-center justify-between">

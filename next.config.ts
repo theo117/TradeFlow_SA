@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://*.blob.vercel-storage.com; font-src 'self' data:; connect-src 'self' https://api.resend.com https://graph.facebook.com https://www.payfast.co.za; form-action 'self' https://www.payfast.co.za; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests"
+              "default-src 'self'; script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://*.blob.vercel-storage.com; font-src 'self' data:; connect-src 'self' https://api.resend.com https://graph.facebook.com https://www.payfast.co.za; form-action 'self' https://www.payfast.co.za; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests"
           },
           {
             key: "Strict-Transport-Security",
@@ -31,7 +31,9 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+              process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1"
+                ? "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()"
+                : "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
           },
           {
             key: "X-Frame-Options",
