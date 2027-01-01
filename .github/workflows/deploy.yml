@@ -42,9 +42,12 @@ jobs:
             git fetch --no-tags https://github.com/theo117/TradeFlow_SA.git ${{ github.sha }}
             # The known proxy binding fix is part of this release. Keep its
             # byte-identical local copy in a stash before switching revisions.
-            if [ "$(git status --porcelain --untracked-files=no)" = " M compose.prod.yml" ] &&
-               [ "$(git hash-object compose.prod.yml)" = "14e49e06cd867aa664a127ad3110e6ab16e0218c" ]; then
-              git stash push -m "Preserve VPS proxy binding before voice deployment" -- compose.prod.yml
+            if [ "$(git status --porcelain --untracked-files=no)" = " M compose.prod.yml" ]; then
+              case "$(git hash-object compose.prod.yml)" in
+                14e49e06cd867aa664a127ad3110e6ab16e0218c|3c09301c865b7c4fcfdf64efe6c4a11e63342c4c)
+                  git stash push -m "Preserve VPS proxy binding before voice deployment" -- compose.prod.yml
+                  ;;
+              esac
             fi
             # Switch to the exact commit without overwriting other local edits.
             if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
