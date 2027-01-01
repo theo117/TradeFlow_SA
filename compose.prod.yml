@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VOICE_QUOTES_ENABLED: "1"
 
     container_name: tradeflow
     restart: unless-stopped
@@ -12,9 +14,36 @@ services:
     env_file:
       - .env.production
 
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      VOICE_QUOTES_ENABLED: "1"
+      VOICE_QUOTES_URL: "http://voice:8080"
+
+    depends_on:
+      voice:
+        condition: service_healthy
     networks:
       - proxy
       - backend
+      - voice_private
+
+  voice:
+    build: ./services/voice
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 2
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - voice_private
 
   migrate:
     build:
@@ -40,3 +69,6 @@ networks:
 
   backend:
     external: true
+
+  voice_private:
+    internal: true

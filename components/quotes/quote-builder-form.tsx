@@ -16,6 +16,7 @@ type QuoteBuilderFormProps = {
   customers: Pick<Customer, "id" | "name">[];
   services: Service[];
   action: (formData: FormData) => void;
+  voiceEnabled?: boolean;
 };
 
 type ItemRow = {
@@ -27,7 +28,8 @@ type ItemRow = {
 export function QuoteBuilderForm({
   customers,
   services,
-  action
+  action,
+  voiceEnabled = false
 }: QuoteBuilderFormProps) {
   const [customerId, selectCustomer] = useState("");
   const [submissionKey] = useState(() => crypto.randomUUID());
@@ -109,7 +111,7 @@ export function QuoteBuilderForm({
         </div>
       </div>
 
-      {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1" && (
+      {voiceEnabled && (
         <VoiceRecorder
           key={customerId}
           customer={customers.find((c) => c.id === customerId)?.name}

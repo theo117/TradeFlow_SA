@@ -40,14 +40,25 @@ jobs:
             cd ~/server-infrastructure/apps/TradeFlow_SA
 
             git fetch origin
-            # Deploy exactly the commit that passed the checks.
-            git reset --hard ${{ github.sha }}
+            # The known proxy binding fix is part of this release. Keep its
+            # byte-identical local copy in a stash before switching revisions.
+            if [ "$(git status --porcelain --untracked-files=no)" = " M compose.prod.yml" ] &&
+               [ "$(git hash-object compose.prod.yml)" = "14e49e06cd867aa664a127ad3110e6ab16e0218c" ]; then
+              git stash push -m "Preserve VPS proxy binding before voice deployment" -- compose.prod.yml
+            fi
+            # Switch to the exact commit without overwriting other local edits.
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "Tracked VPS checkout changes need review before deployment."
+              git status --short --untracked-files=no
+              exit 1
+            fi
+            git switch --detach ${{ github.sha }}
 
             docker compose -f compose.prod.yml build
 
             # Migrate first. If this fails, the script stops here and the
             # previous version keeps running.
             docker compose -f compose.prod.yml run --rm -T migrate
+            docker compose -f compose.prod.yml up -d --wait --wait-timeout 120 voice
             docker compose -f compose.prod.yml up -d tradeflow
-
-            docker image prune -f
+            docker compose -f compose.prod.yml exec -T tradeflow node -e 'fetch("http://voice:8080/health").then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))'

@@ -37,7 +37,10 @@ export default async function NewQuotePage({
       ) : null}
 
       <div>
-        <QuoteBuilderForm customers={customers} services={services} action={createQuote} />
+        <QuoteBuilderForm customers={customers} services={services} action={createQuote}
+          voiceEnabled={process.env.VOICE_QUOTES_ENABLED === "1" ||
+            (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1")}
+        />
       </div>
     </div>
   );

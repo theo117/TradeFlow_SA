@@ -15,6 +15,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+ARG VOICE_QUOTES_ENABLED=0
+ENV VOICE_QUOTES_ENABLED=${VOICE_QUOTES_ENABLED}
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build

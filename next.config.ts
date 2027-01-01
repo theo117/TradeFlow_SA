@@ -31,7 +31,8 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1"
+              process.env.VOICE_QUOTES_ENABLED === "1" ||
+              (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_VOICE_QUOTES === "1")
                 ? "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()"
                 : "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
           },

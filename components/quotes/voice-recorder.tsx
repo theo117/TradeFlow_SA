@@ -39,7 +39,7 @@ export function VoiceRecorder({ services, customer, apply }: Props) {
           "Content-Type": rate ? "application/octet-stream" : "application/json" }
       });
       if (!response.ok || response.redirected) {
-        tell(response.status === 429 ? "Busy. Try again." : "Check sign-in, microphone input and the local voice service.");
+        tell(response.status === 429 ? "Busy. Try again." : "Check sign-in and microphone input, or try again shortly.");
         return;
       }
       const data = await response.json();
@@ -110,13 +110,14 @@ export function VoiceRecorder({ services, customer, apply }: Props) {
   const ready = !!preview && !preview.blocked && !mismatch && lines.length > 0 && lines.every(line => line.valid);
   return (
     <section className="space-y-3 rounded-3xl border border-teal-200 bg-teal-50 p-5 text-slate-900">
-      <h3 className="font-semibold">TradeFlow Voice · Local preview</h3>
+      <h3 className="font-semibold">TradeFlow Voice</h3>
       {!customer ? <p>Select a customer to start.</p> : <>
-        <p className="text-sm">For {customer}. Speak saved service names and prices. Audio goes to your local Whisper service.</p>
+        <p className="text-sm">For {customer}. Say the service name, quantity and price. Review the transcript before applying it to your quote.</p>
         {status === "recording" ? <>
           <button type="button" className={button} onClick={() => stop.current?.(false)}>Stop and transcribe</button>
           <button type="button" className={button} onClick={() => stop.current?.(true)}>Discard</button>
         </> : <button className={button} type="button" disabled={status !== "idle"} onClick={record}>Record quote</button>}
+        <p className="text-xs">Audio is sent to TradeFlow for transcription.</p>
         <textarea className="w-full rounded-xl border p-3" aria-label="Voice transcript" maxLength={500}
           placeholder="2 taps at R350 each, labour R600" value={text} disabled={status !== "idle"}
           onChange={e => { setText(e.target.value); show(null); tell(""); }} />
