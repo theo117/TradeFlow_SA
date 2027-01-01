@@ -39,7 +39,7 @@ jobs:
 
             cd ~/server-infrastructure/apps/TradeFlow_SA
 
-            git fetch origin
+            git fetch --no-tags https://github.com/theo117/TradeFlow_SA.git ${{ github.sha }}
             # The known proxy binding fix is part of this release. Keep its
             # byte-identical local copy in a stash before switching revisions.
             if [ "$(git status --porcelain --untracked-files=no)" = " M compose.prod.yml" ] &&
